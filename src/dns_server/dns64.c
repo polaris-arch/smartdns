@@ -97,8 +97,9 @@ errout:
 }
 
 static enum DNS_CHILD_POST_RESULT
-_dns_server_process_dns64_callback(struct dns_request *request, struct dns_request *child_request, int is_first_resp)
+_dns_server_process_dns64_callback(struct dns_request *request, struct dns_server_post_context *context)
 {
+	struct dns_request *child_request = context->request;
 	unsigned long bucket = 0;
 	struct dns_ip_address *addr_map = NULL;
 	struct hlist_node *tmp = NULL;
