@@ -859,6 +859,7 @@ static void *_dns_client_work(void *arg)
 			pthread_mutex_unlock(&client.domain_map_lock);
 		}
 
+		now = get_tick_count();
 		sleep_time = (int)(expect_time - now);
 		if (sleep_time < 0) {
 			sleep_time = 0;

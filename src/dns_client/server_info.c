@@ -472,22 +472,8 @@ static int _dns_client_server_add_ext(const char *server_ip, const char *server_
 		goto errout;
 	}
 
-	/* if server type is TLS, create ssl context */
-	if (server_type == DNS_SERVER_TLS || server_type == DNS_SERVER_HTTPS || server_type == DNS_SERVER_QUIC ||
-		server_type == DNS_SERVER_HTTP3) {
-		if (server_type == DNS_SERVER_QUIC || server_type == DNS_SERVER_HTTP3) {
-			server_info->ssl_ctx = _ssl_ctx_get(1);
-		} else {
-			server_info->ssl_ctx = _ssl_ctx_get(0);
-		}
-		if (server_info->ssl_ctx == NULL) {
-			tlog(TLOG_ERROR, "init ssl failed.");
-			goto errout;
-		}
-
-		if (client.ssl_verify_skip) {
-			server_info->skip_check_cert = 1;
-		}
+	if (_dns_client_setup_tls(server_type, server_info) != 0) {
+		goto errout;
 	}
 
 	/* safe address info */

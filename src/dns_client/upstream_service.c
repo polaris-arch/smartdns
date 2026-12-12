@@ -7,6 +7,7 @@
 #include "group.h"
 #include "query.h"
 #include "client_socket.h"
+#include "client_tls.h"
 #include "wake_event.h"
 #include "smartdns/util.h"
 #include "smartdns/dns_server.h"
@@ -364,6 +365,8 @@ int dns_client_add_service(const char *host, int port, dns_server_type_t type,
         for (size_t j = 0; j < length; j++) if (!isalnum((unsigned char)name[j]) && !strchr("_.:-", name[j])) return -1;
         for (unsigned j = 0; j < i; j++) if (!strcmp(name, flags->upstream_wan_interfaces[j])) return -1;
     }
+    /* Warm the shared context before queries arrive. Each endpoint still checks setup errors. */
+    if (atomic_read(&client.run)) _dns_client_setup_tls(type, NULL);
     pthread_mutex_lock(&registry_lock);
     if (service_find(host, port, type, flags)) { pthread_mutex_unlock(&registry_lock); return -1; }
     struct dns_upstream_service *s = calloc(1, sizeof(*s));
@@ -1063,6 +1066,7 @@ static void service_flush(struct dns_upstream_service *s, unsigned long now)
             if (s->discovery) _dns_discovery_start(s->discovery);
         }
     }
+    now = get_tick_count();
     _dns_service_connection_tick(s, now);
     struct dns_query_struct *release[DNS_MAX_SERVERS * 2];
     unsigned release_count = 0;

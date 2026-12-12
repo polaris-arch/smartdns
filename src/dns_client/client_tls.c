@@ -393,7 +393,7 @@ static int _dns_client_has_explicit_ca_config(void)
 	return dns_conf.ca_file[0] || dns_conf.ca_path[0];
 }
 
-SSL_CTX *_ssl_ctx_get(int is_quic)
+static SSL_CTX *_ssl_ctx_get(int is_quic)
 {
 	SSL_CTX **ssl_ctx = NULL;
 	int explicit_ca_config = _dns_client_has_explicit_ca_config();
@@ -459,6 +459,27 @@ errout:
 	pthread_mutex_unlock(&client.server_list_lock);
 
 	return NULL;
+}
+
+int _dns_client_setup_tls(dns_server_type_t type, struct dns_server_info *server)
+{
+	int quic = type == DNS_SERVER_QUIC || type == DNS_SERVER_HTTP3;
+	if (!quic && type != DNS_SERVER_TLS && type != DNS_SERVER_HTTPS) {
+		return 0;
+	}
+
+	SSL_CTX *ctx = _ssl_ctx_get(quic);
+	if (ctx == NULL) {
+		tlog(TLOG_ERROR, "init ssl failed.");
+		return -1;
+	}
+	if (server != NULL) {
+		server->ssl_ctx = ctx;
+		if (client.ssl_verify_skip) {
+			server->skip_check_cert = 1;
+		}
+	}
+	return 0;
 }
 
 int _dns_client_create_socket_tls(struct dns_server_info *server_info, const char *hostname, const char *alpn)
@@ -1208,8 +1229,10 @@ int _dns_client_process_tls(struct dns_server_info *server_info, struct epoll_ev
 
 		server_info->status = DNS_SERVER_STATUS_CONNECTED;
 		pthread_mutex_unlock(&server_info->lock);
-        /* Warm connections have no DNS owner to wake the service scheduler. */
-        _dns_service_endpoint_ready(server_info);
+		/* Protocol negotiation may still be pending after the TLS handshake. */
+		if (server_info->service) {
+			_dns_service_transport_changed(server_info);
+		}
 		memset(&fd_event, 0, sizeof(fd_event));
 		fd_event.events = EPOLLIN | EPOLLOUT;
 		fd_event.data.ptr = server_info;

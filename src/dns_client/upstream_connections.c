@@ -222,10 +222,15 @@ void _dns_service_connection_tick(struct dns_upstream_service *s, unsigned long 
                 }
                 continue;
             }
-            if (wan) { wan->race_family = family; wan->race_due = now + s->config.connect_delay_ms; }
-            else { s->race_family = family; s->race_due = now + s->config.connect_delay_ms; }
-            next_due(s, now, now + s->config.connect_timeout_ms);
-            next_due(s, now, wan ? wan->race_due : s->race_due);
+            pthread_mutex_lock(&ep->lock);
+            unsigned long started = ep->service_connect_tick;
+            pthread_mutex_unlock(&ep->lock);
+            now = get_tick_count();
+            race_due = started + s->config.connect_delay_ms;
+            if (wan) { wan->race_family = family; wan->race_due = race_due; }
+            else { s->race_family = family; s->race_due = race_due; }
+            next_due(s, now, started + s->config.connect_timeout_ms);
+            next_due(s, now, race_due);
             if (!wan) break;
             /* Different selected WANs warm independently in this bounded turn.
              * Family staggering belongs to a WAN, never to the entire service. */

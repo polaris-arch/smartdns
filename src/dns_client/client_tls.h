@@ -43,7 +43,7 @@ int _dns_client_send_tls(struct dns_server_info *server_info, void *packet, unsi
 
 int _dns_client_process_tls(struct dns_server_info *server_info, struct epoll_event *event, unsigned long now);
 
-SSL_CTX *_ssl_ctx_get(int is_quic);
+int _dns_client_setup_tls(dns_server_type_t type, struct dns_server_info *server);
 
 int _ssl_shutdown(struct dns_server_info *server);
 

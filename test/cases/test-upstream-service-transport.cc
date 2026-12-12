@@ -149,6 +149,7 @@ public:
     std::function<bool()> on_request;
     bool address_negatives = false;
     bool tcp_nodelay = false;
+    bool stall_settings = false;
     bool close_after_reply = false;
     unsigned wait_for_requests = 0;
     const char *retry_after = "1";
@@ -233,7 +234,9 @@ private:
         }
         if (ready) {
             connections++;
-            if (h2_) ServeH2(ssl); else ServeDot(ssl);
+            if (stall_settings) {
+                while (run_ && std::chrono::steady_clock::now() < deadline) poll(nullptr, 0, 10);
+            } else if (h2_) ServeH2(ssl); else ServeDot(ssl);
         }
         SSL_free(ssl); close(fd);
     }
@@ -514,15 +517,18 @@ TEST(UpstreamServiceTransport, LateCancelledH2ResponseDoesNotSpinClientLoop) {
 }
 
 namespace {
-void path_transport_case(unsigned cap, bool delayed_response, bool keepalive) {
-    PoolTlsPeer peer;const unsigned port=62976,listener=62776;
+void path_transport_case(unsigned cap, bool delayed_response, bool keepalive, bool stall_settings=false) {
+    PoolTlsPeer peer,stalled;const unsigned port=62976,listener=62776;
     if(delayed_response)peer.on_request=[](){std::this_thread::sleep_for(std::chrono::milliseconds(700));return false;};
-    ASSERT_TRUE(peer.Start("127.0.0.1",port,true));
+    ASSERT_TRUE(peer.Start(cap?"::1":"127.0.0.1",port,true));
     int stall=-1;
-    if(cap){
-        stall=socket(AF_INET6,SOCK_STREAM|SOCK_CLOEXEC,0);ASSERT_GE(stall,0);
+    if(stall_settings){
+        stalled.stall_settings=true;
+        ASSERT_TRUE(stalled.Start("127.0.0.1",port,true));
+    }else if(cap){
+        stall=socket(AF_INET,SOCK_STREAM|SOCK_CLOEXEC,0);ASSERT_GE(stall,0);
         int yes=1;setsockopt(stall,SOL_SOCKET,SO_REUSEADDR,&yes,sizeof(yes));
-        sockaddr_in6 a{};a.sin6_family=AF_INET6;a.sin6_port=htons(port);inet_pton(AF_INET6,"::1",&a.sin6_addr);
+        sockaddr_in a{};a.sin_family=AF_INET;a.sin_port=htons(port);a.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
         ASSERT_EQ(bind(stall,reinterpret_cast<sockaddr *>(&a),sizeof(a)),0);ASSERT_EQ(listen(stall,2),0);
     }
     {
@@ -534,7 +540,18 @@ void path_transport_case(unsigned cap, bool delayed_response, bool keepalive) {
             "\ncache-size 0\ncache-persist no\nprefetch-domain no\nserve-expired no\ndualstack-ip-selection no\nspeed-check-mode none\nresponse-mode fastest-response\n"));
         auto started=std::chrono::steady_clock::now();ASSERT_TRUE(query_udp("policy-first.example",listener));
         auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count();
-        if(cap)EXPECT_LT(elapsed,600); // WAN capacity supersedes legacy physical caps
+        if(stall_settings){
+            EXPECT_EQ(stalled.connections,1U);
+            EXPECT_EQ(stalled.requests,0U);
+        }else if(cap){
+            pollfd pending{stall,POLLIN,0};
+            EXPECT_EQ(poll(&pending,1,0),1);
+            EXPECT_TRUE(pending.revents&POLLIN);
+        }
+        if(cap){
+            EXPECT_GE(elapsed,200);
+            EXPECT_LT(elapsed,600);
+        }
         if(delayed_response){EXPECT_GE(elapsed,650);EXPECT_LT(elapsed,1500);}
         dns_upstream_service_snapshot_v1 info{};ASSERT_EQ(dns_client_get_service_snapshot_v1(&info,1),1);
         EXPECT_EQ(info.attempt_count,1U);EXPECT_EQ(peer.requests,1U);
@@ -557,6 +574,9 @@ TEST(UpstreamServiceTransport, H2SlowValidResponseDoesNotTriggerLegacy500msRetry
 }
 TEST(UpstreamServiceTransport, DualFamilyStaggerFallsBackBeforeStalledTlsTimeout){
     ::testing::FLAGS_gtest_death_test_style="threadsafe";ASSERT_EXIT({path_transport_case(2,false,false);std::exit(::testing::Test::HasFailure()?1:0);},::testing::ExitedWithCode(0),"");
+}
+TEST(UpstreamServiceTransport, DualFamilyStaggerWaitsForHttp2Settings){
+    ::testing::FLAGS_gtest_death_test_style="threadsafe";ASSERT_EXIT({path_transport_case(2,false,false,true);std::exit(::testing::Test::HasFailure()?1:0);},::testing::ExitedWithCode(0),"");
 }
 TEST(UpstreamServiceTransport, LegacySingleConnectionCapDoesNotDisableWanFamilyFallback){
     ::testing::FLAGS_gtest_death_test_style="threadsafe";ASSERT_EXIT({path_transport_case(1,false,false);std::exit(::testing::Test::HasFailure()?1:0);},::testing::ExitedWithCode(0),"");
