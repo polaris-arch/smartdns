@@ -16,9 +16,6 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-extern "C" {
-#include "smartdns/lib/conf.h"
-}
 #include "gtest/gtest.h"
 #include <string>
 
@@ -32,9 +29,6 @@ class ConfServer : public ::testing::Test
 	virtual void SetUp()
 	{
 		saved_server_num = dns_conf.server_num;
-		/* Direct directive calls still require an initialized parser context. */
-		const config_item items[] = {{nullptr, nullptr, nullptr}};
-		ASSERT_EQ(load_conf("/dev/null", items, nullptr), 0);
 	}
 	virtual void TearDown()
 	{

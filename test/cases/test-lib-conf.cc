@@ -17,7 +17,9 @@
  */
 
 
-/* Native default certificates remain relative to the top-level config. */
+extern "C" {
+#include "smartdns/lib/conf.h"
+}
 #include "gtest/gtest.h"
 #include "include/utils.h"
 #include "server.h"
@@ -26,6 +28,32 @@
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
+
+TEST(LibConf, LoadDoesNotKeepPreviousFile)
+{
+	smartdns::TempFile first, second;
+	ASSERT_TRUE(first.Write("# parent\ninclude child\n"));
+	ASSERT_TRUE(second.Write("item child\n"));
+	auto include = [](const char *, void *data, int, char **) {
+		auto child = static_cast<smartdns::TempFile *>(data);
+		std::string parent = conf_get_conf_file();
+		config_item items[] = {{"item", [](const char *, void *, int, char **) { return -1; }, nullptr},
+							   {nullptr, nullptr, nullptr}};
+		EXPECT_EQ(load_conf(child->GetPath().c_str(), items, nullptr), -1);
+		EXPECT_STREQ(conf_get_conf_file(), parent.c_str());
+		EXPECT_EQ(conf_get_current_lineno(), 2);
+		return 0;
+	};
+	config_item items[] = {{"include", include, &second}, {nullptr, nullptr, nullptr}};
+	std::string path = first.GetPath();
+	ASSERT_EQ(load_conf(path.c_str(), items, nullptr), 0);
+	path[0] = 'x';
+	EXPECT_STREQ(conf_get_conf_file(), first.GetPath().c_str());
+	config_item empty[] = {{nullptr, nullptr, nullptr}};
+	auto ignore = [](const char *, const char *, const char *, int, int) { return 0; };
+	ASSERT_EQ(load_conf(second.GetPath().c_str(), empty, ignore), 0);
+	EXPECT_STREQ(conf_get_conf_file(), second.GetPath().c_str());
+}
 
 TEST(LibConf, DefaultTlsCertificatesStayBesideTheTopConfiguration)
 {

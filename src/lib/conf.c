@@ -27,12 +27,13 @@
 #include <strings.h>
 #include <unistd.h>
 
+static char top_conf_file[PATH_MAX];
 static const char *current_conf_file = NULL;
 static int current_conf_lineno = 0;
 
 const char *conf_get_conf_file(void)
 {
-	return current_conf_file;
+	return current_conf_file ? current_conf_file : (top_conf_file[0] ? top_conf_file : NULL);
 }
 
 int conf_get_current_lineno(void)
@@ -519,7 +520,6 @@ static int load_conf_file(const char *file, const struct config_item *items, con
 	int is_last_line_wrap = 0;
 	int current_line_wrap = 0;
 	int is_func_found = 0;
-	const char *last_file = NULL;
 
 	if (handler == NULL) {
 		handler = load_conf_printf;
@@ -603,6 +603,7 @@ static int load_conf_file(const char *file, const struct config_item *items, con
 			continue;
 		}
 
+		current_conf_lineno = line_no;
 		/* if field format is not key = value, error */
 		if (filed_num != 2 && filed_num != 1) {
 			handler(NULL, NULL, file, line_no, CONF_RET_BADCONF);
@@ -634,9 +635,6 @@ static int load_conf_file(const char *file, const struct config_item *items, con
 
 			conf_getopt_reset();
 			/* call item function */
-			last_file = current_conf_file;
-			current_conf_file = file;
-			current_conf_lineno = line_no;
 			call_ret = items[i].item_func(items[i].item, items[i].data, argc, argv);
 			ret = handler(key, value, file, line_no, call_ret);
 			if (ret != 0) {
@@ -645,9 +643,6 @@ static int load_conf_file(const char *file, const struct config_item *items, con
 			}
 
 			conf_getopt_reset();
-			if (last_file) {
-				current_conf_file = last_file;
-			}
 
 			last_item_index = i;
 			is_func_found = 1;
@@ -673,22 +668,23 @@ errout:
 
 int load_conf(const char *file, const struct config_item items[], conf_error_handler handler)
 {
-	static int load_depth;
-	int ret = 0;
+	const char *parent_file = current_conf_file;
+	int parent_line = current_conf_lineno;
 
-	/*
-	 * After a load, current_conf_file intentionally keeps pointing at the top-level file (used to
-	 * locate files next to it). A new top-level load must not start from an earlier load's pointer,
-	 * which may be gone (e.g. a server run in-process before this one). Includes keep the state.
-	 */
-	if (load_depth == 0) {
-		current_conf_file = NULL;
-		current_conf_lineno = 0;
+	/* Default certificate paths still need the top-level filename after parsing. */
+	if (parent_file == NULL) {
+		size_t len = strnlen(file, sizeof(top_conf_file));
+		if (len == sizeof(top_conf_file)) {
+			errno = ENAMETOOLONG;
+			return -1;
+		}
+		memmove(top_conf_file, file, len + 1);
 	}
 
-	load_depth++;
-	ret = load_conf_file(file, items, handler);
-	load_depth--;
-
+	current_conf_file = file;
+	current_conf_lineno = 0;
+	int ret = load_conf_file(file, items, handler);
+	current_conf_file = parent_file;
+	current_conf_lineno = parent_line;
 	return ret;
 }
