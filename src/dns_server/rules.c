@@ -18,6 +18,7 @@
 
 #include "rules.h"
 #include "address.h"
+#include "address_child.h"
 #include "dns_server.h"
 #include "ip_rule.h"
 #include "request.h"
@@ -549,9 +550,10 @@ int _dns_server_pre_process_rule_flags(struct dns_request *request)
 			goto skip_soa_out;
 		}
 
-		if (_dns_server_is_return_soa(request)) {
+		if (_dns_server_is_return_soa_qtype(request, request->qtype)) {
 			/* if AAAA exists, return SOA with NOERROR*/
 			if (request->domain_rule.rules[DOMAIN_RULE_ADDRESS_IPV6] != NULL) {
+				if (!(flags & (DOMAIN_FLAG_ADDR_SOA | DOMAIN_FLAG_ADDR_IPV4_SOA))) goto nodata;
 				goto soa;
 			}
 
@@ -573,9 +575,10 @@ int _dns_server_pre_process_rule_flags(struct dns_request *request)
 			goto skip_soa_out;
 		}
 
-		if (_dns_server_is_return_soa(request)) {
+		if (_dns_server_is_return_soa_qtype(request, request->qtype)) {
 			/* if A exists, return SOA with NOERROR*/
 			if (request->domain_rule.rules[DOMAIN_RULE_ADDRESS_IPV4] != NULL) {
+				if (!(flags & (DOMAIN_FLAG_ADDR_SOA | DOMAIN_FLAG_ADDR_IPV6_SOA))) goto nodata;
 				goto soa;
 			}
 			/* if A not exists, return SOA with NXDOMAIN */
@@ -597,7 +600,7 @@ int _dns_server_pre_process_rule_flags(struct dns_request *request)
 			goto skip_soa_out;
 		}
 
-		if (_dns_server_is_return_soa(request)) {
+		if (_dns_server_is_return_soa_qtype(request, request->qtype)) {
 			/* if HTTPS exists, return SOA with NOERROR*/
 			if (request->domain_rule.rules[DOMAIN_RULE_HTTPS] != NULL) {
 				goto soa;
@@ -622,18 +625,16 @@ int _dns_server_pre_process_rule_flags(struct dns_request *request)
 		break;
 	}
 
-	if (_dns_server_is_return_soa(request)) {
-		goto soa;
-	}
 skip_soa_out:
 	request->skip_qtype_soa = 1;
 out:
 	return -1;
 
+nodata:
+	_dns_server_address_child_local_result(request);
+	return _dns_server_reply_SOA(rcode, request);
 soa:
-	/* return SOA */
-	_dns_server_reply_SOA(rcode, request);
-	return 0;
+	return _dns_server_reply_blocked_soa(rcode, request);
 }
 
 void _dns_server_process_speed_rule(struct dns_request *request)

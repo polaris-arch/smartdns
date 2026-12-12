@@ -25,7 +25,7 @@
 extern "C" {
 #endif /*__cplusplus */
 
-int _dns_server_is_return_soa(struct dns_request *request);
+int _dns_server_reply_blocked_soa(int rcode, struct dns_request *request);
 
 void _dns_server_setup_soa(struct dns_request *request);
 

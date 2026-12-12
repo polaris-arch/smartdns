@@ -24,6 +24,8 @@
 #include "smartdns/dns_server.h"
 #include "smartdns/dns_stats.h"
 #include "gtest/gtest.h"
+#include <chrono>
+#include <condition_variable>
 #include <map>
 #include <mutex>
 #include <signal.h>
@@ -298,6 +300,7 @@ cache-persist no)""");
 }
 
 static std::mutex blocked_lock;
+static std::condition_variable blocked_ready;
 static std::map<std::string, int> blocked_result;
 
 static void BlockedQueryComplete(struct dns_request *request)
@@ -306,6 +309,7 @@ static void BlockedQueryComplete(struct dns_request *request)
 					  std::to_string(dns_server_request_get_qtype(request));
 	std::lock_guard<std::mutex> lock(blocked_lock);
 	blocked_result[key] = dns_server_request_is_blocked(request);
+	blocked_ready.notify_one();
 }
 
 TEST_F(QtypeSOA, BlockedStatusOnlyForBlockingSOA)
@@ -329,6 +333,9 @@ TEST_F(QtypeSOA, BlockedStatusOnlyForBlockingSOA)
 
 	server.Start(R"""(bind [::]:60053
 bind [::]:60153 -force-https-soa
+bind [::]:60253 -no-rule-soa
+address /blocked.test/#
+address /bypass.test/#
 server 127.0.0.1:61053
 force-qtype-SOA 16
 speed-check-mode none
@@ -349,13 +356,25 @@ hosts-file )""" + hosts_file.GetPath() + "\n");
 	ASSERT_EQ(client.GetAuthorityNum(), 1);
 	EXPECT_EQ(client.GetAuthority()[0].GetType(), "SOA");
 
+	ASSERT_TRUE(client.Query("blocked.test HTTPS", 60053));
+	EXPECT_EQ(client.GetStatus(), "NXDOMAIN");
+	ASSERT_TRUE(client.Query("bypass.test HTTPS", 60253));
+	ASSERT_TRUE(client.Query("bypass.test SVCB", 60253));
+
+	{
+		std::unique_lock<std::mutex> lock(blocked_lock);
+		blocked_ready.wait_for(lock, std::chrono::seconds(2), [] { return blocked_result.size() >= 6; });
+	}
 	smartdns_operations_unregister(&ops);
 	std::lock_guard<std::mutex> lock(blocked_lock);
-	ASSERT_EQ(blocked_result.size(), 3);
+	ASSERT_EQ(blocked_result.size(), 6);
 	EXPECT_EQ(blocked_result["hosts.com 28"], 0);
 	EXPECT_EQ(blocked_result["a.com 16"], 1);
 	EXPECT_EQ(blocked_result["b.com 65"], 1);
-	EXPECT_EQ(dns_stats_request_blocked_get() - blocked_before, 2);
+	EXPECT_EQ(blocked_result["blocked.test 65"], 1);
+	EXPECT_EQ(blocked_result["bypass.test 65"], 0);
+	EXPECT_EQ(blocked_result["bypass.test 64"], 0);
+	EXPECT_EQ(dns_stats_request_blocked_get() - blocked_before, 3);
 
 	/* the in-process server must hand Ctrl+C / SIGTERM back to the test binary */
 	server.Stop();

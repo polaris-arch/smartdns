@@ -44,14 +44,12 @@ int _dns_server_is_return_soa_qtype(struct dns_request *request, dns_type_t qtyp
 	}
 
 	if (flags & DOMAIN_FLAG_ADDR_SOA) {
-		stats_inc(&dns_stats.request.blocked_count);
 		return 1;
 	}
 
 	switch (qtype) {
 	case DNS_T_A:
 		if (flags & DOMAIN_FLAG_ADDR_IPV4_SOA) {
-			stats_inc(&dns_stats.request.blocked_count);
 			return 1;
 		}
 
@@ -62,7 +60,6 @@ int _dns_server_is_return_soa_qtype(struct dns_request *request, dns_type_t qtyp
 		break;
 	case DNS_T_AAAA:
 		if (flags & DOMAIN_FLAG_ADDR_IPV6_SOA) {
-			stats_inc(&dns_stats.request.blocked_count);
 			return 1;
 		}
 
@@ -73,7 +70,6 @@ int _dns_server_is_return_soa_qtype(struct dns_request *request, dns_type_t qtyp
 		break;
 	case DNS_T_HTTPS:
 		if (flags & DOMAIN_FLAG_ADDR_HTTPS_SOA) {
-			stats_inc(&dns_stats.request.blocked_count);
 			return 1;
 		}
 
@@ -144,19 +140,17 @@ int _dns_server_qtype_soa(struct dns_request *request)
 		}
 	}
 
-	_dns_server_address_child_local_result(request);
-	stats_inc(&dns_stats.request.blocked_count);
-	request->force_soa = 1;
-	_dns_server_reply_SOA(DNS_RC_NOERROR, request);
+	_dns_server_reply_blocked_soa(DNS_RC_NOERROR, request);
 	tlog(TLOG_DEBUG, "force qtype %d soa", request->qtype);
 	return 0;
 }
 
-int _dns_server_is_return_soa(struct dns_request *request)
+int _dns_server_reply_blocked_soa(int rcode, struct dns_request *request)
 {
-	int result = _dns_server_is_return_soa_qtype(request, request->qtype);
-	if (result) _dns_server_address_child_local_result(request);
-	return result;
+	_dns_server_address_child_local_result(request);
+	stats_inc(&dns_stats.request.blocked_count);
+	request->force_soa = 1;
+	return _dns_server_reply_SOA(rcode, request);
 }
 
 void _dns_server_setup_soa(struct dns_request *request)
