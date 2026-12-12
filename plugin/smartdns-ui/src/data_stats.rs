@@ -450,12 +450,13 @@ impl DataStats {
             }
         }
 
-        let ret = self.db.refresh_client_top_list(now.saturating_sub(7 * DAY_MS));
+        let start = now.saturating_sub(7 * DAY_MS);
+        let ret = self.db.refresh_client_top_list(start, now);
         if let Err(e) = ret {
             dns_log!(LogLevel::WARN, "refresh client top list error: {}", e);
         }
 
-        let ret = self.db.refresh_domain_top_list(now.saturating_sub(7 * DAY_MS));
+        let ret = self.db.refresh_domain_top_list(start, now);
         if let Err(e) = ret {
             dns_log!(LogLevel::WARN, "refresh domain top list error: {}", e);
         }
@@ -570,8 +571,23 @@ mod regression_tests {
             db_file: path.to_str().unwrap().to_owned(),
             max_log_age_ms: 30 * DAY_MS,
         }));
+        let start = now - 7 * DAY_MS;
+        for timestamp in [start - 1, start, now, now + 1] {
+            conn.execute(
+                "INSERT INTO domain (timestamp, domain, domain_type, client, domain_group, reply_code, query_time, ping_time)
+                 VALUES (?, 'example.test', 1, '192.0.2.1', '', 0, 1, -1)",
+                [timestamp],
+            ).unwrap();
+        }
         let stats = DataStats::new(db, conf);
         stats.refresh_at(now);
+        for table in ["top_domain_list", "top_client_list"] {
+            let row: (u64, u64, u64) = conn.query_row(
+                &format!("SELECT count, timestamp_start, timestamp_end FROM {table}"), [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            ).unwrap();
+            assert_eq!(row, (2, start, now));
+        }
         for (table, expected) in [("domain_hourly_count", hourly + 1), ("domain_daily_count", daily + 1)] {
             let rows: (u64, u64) = conn.query_row(
                 &format!("SELECT COUNT(*), MIN(timestamp) FROM {table}"), [],

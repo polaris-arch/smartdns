@@ -430,7 +430,7 @@ int dns_server_request_is_blocked(struct dns_request *request)
 
 	if (request->qtype == DNS_T_HTTPS || request->qtype == DNS_T_SVCB) {
 		uint32_t flags = _dns_server_get_rule_flags(request);
-		if (flags & DOMAIN_FLAG_ADDR_HTTPS_SOA) {
+		if (flags & (DOMAIN_FLAG_ADDR_HTTPS_SOA | DOMAIN_FLAG_ADDR_SOA)) {
 			return 1;
 		}
 		return 0;
@@ -843,6 +843,7 @@ struct dns_request *_dns_server_new_child_request(struct dns_request *request, c
 	child_request->qtype = qtype;
 	child_request->qclass = request->qclass;
 	child_request->conf = request->conf;
+	child_request->no_ip_rule_cname = request->no_ip_rule_cname;
 
 	if (request->has_ecs) {
 		memcpy(&child_request->ecs, &request->ecs, sizeof(child_request->ecs));
@@ -1180,6 +1181,10 @@ void _dns_server_check_set_passthrough(struct dns_request *request)
 		(request->qtype == DNS_T_A || request->qtype == DNS_T_AAAA || request->qtype == DNS_T_HTTPS) &&
 		request->edns0_do == 0) {
 		request->passthrough = 2;
+	}
+
+	if ((request->qtype == DNS_T_A || request->qtype == DNS_T_AAAA) && request->conf->has_ip_rule_cname) {
+		request->passthrough = 0;
 	}
 }
 

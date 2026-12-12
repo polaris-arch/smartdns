@@ -234,7 +234,7 @@ static int _config_server(int argc, char *argv[], dns_server_type_t type, int de
 
 	if (scheme[0] != '\0') {
 		if (strcasecmp(scheme, "https") == 0) {
-			/* Preserve the HTTP/3 keyword when the URL names no HTTP version. */
+			/* https:// is also the URL of a DoH3 endpoint, keep HTTP/3 for server-http3 / server-h3 */
 			if (type != DNS_SERVER_HTTP3) {
 				type = DNS_SERVER_HTTPS;
 			} else if (dns_is_quic_supported() == 0) {
