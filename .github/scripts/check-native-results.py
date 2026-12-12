@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 # Explicit names: deleting/renaming a required fixture must update this reviewed gate.
 COMMON = set("""
 ConfServer.scheme_and_keyword_type
+DualStack.ipv6_within_threshold_not_forced_soa
 FastestResponseLifetime.NoSpeedAliasKeepsAllAddressesInFirstReplyAndCache
 Http2Cancellation.CompletedServerRequestStillHonorsPeerCancellation
 Cache.InvalidPersistedRecordDoesNotDiscardValidNeighbors

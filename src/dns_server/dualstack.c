@@ -146,64 +146,15 @@ void _dns_server_set_dualstack_selection(struct dns_request *request)
 	request->dualstack_selection = request->conf->dualstack_ip_selection;
 }
 
-static void _dns_server_check_complete_dualstack(struct dns_request *request, struct dns_request *dualstack_request)
-{
-	if (dualstack_request == NULL || request == NULL) {
-		return;
-	}
-
-	if (dualstack_request->qtype == DNS_T_A && request->conf->dns_dualstack_ip_allow_force_AAAA == 0) {
-		return;
-	}
-
-	if (dualstack_request->ping_time > 0) {
-		return;
-	}
-
-	if (dualstack_request->dualstack_selection_query == 1) {
-		return;
-	}
-
-	if (request->ping_time <= 0) {
-		return;
-	}
-
-	/* The paired request has not finished its speed test yet (ping_time == -1).
-	 * Only give up on it early when, even if it responded right now, its speed
-	 * could not come within the selection threshold of this request. The paired
-	 * request's eventual ping time is at least how long it has already been
-	 * probing, so use that elapsed time as its best-case speed. Otherwise wait
-	 * for its own speed test to complete, so the threshold comparison in
-	 * _dns_server_force_dualstack stays accurate.
-	 *
-	 * Without this, a request whose ping is still pending is forced to SOA based
-	 * only on this request's absolute ping time exceeding the threshold, which
-	 * makes dualstack-ip-selection-threshold ineffective when both addresses
-	 * respond at nearly the same time. */
-	unsigned long elapsed_ping_time = (get_tick_count() - dualstack_request->send_tick) * 10;
-	unsigned long threshold_ping_time =
-		(unsigned long)request->ping_time + (request->conf->dns_dualstack_ip_selection_threshold * 10);
-	if (elapsed_ping_time <= threshold_ping_time) {
-		return;
-	}
-
-	dualstack_request->dualstack_selection_has_ip = request->has_ip;
-	dualstack_request->dualstack_selection_ping_time = request->ping_time;
-	dualstack_request->dualstack_selection_force_soa = 1;
-	_dns_server_request_complete(dualstack_request);
-}
-
 int _dns_server_force_dualstack(struct dns_request *request)
 {
 	if (request->address_child) return -1;
-	/* for dualstack request as first pending request, check if need to choose another request*/
+	/* Compare completed probes. DNS latency says nothing about a pending probe's RTT. */
 	if (request->dualstack_request) {
 		struct dns_request *dualstack_request = request->dualstack_request;
 		request->dualstack_selection_has_ip = dualstack_request->has_ip;
 		request->dualstack_selection_ping_time = dualstack_request->ping_time;
 		request->dualstack_selection = 1;
-		/* if another request still waiting for ping, force complete another request */
-		_dns_server_check_complete_dualstack(request, dualstack_request);
 	}
 
 	if (request->dualstack_selection_ping_time < 0 || request->dualstack_selection == 0) {
