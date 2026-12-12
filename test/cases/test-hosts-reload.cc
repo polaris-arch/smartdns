@@ -23,7 +23,11 @@ class HostsReload : public ::testing::Test
 		std::string path = dir + "/" + name;
 		std::ofstream file(path);
 		file << data;
+		file.close();
 		EXPECT_TRUE(file.good());
+		// Equal-size rewrites can land in the same filesystem clock tick.
+		struct timespec times[2] = {{0, UTIME_OMIT}, {time(nullptr), static_cast<long>(paths.size())}};
+		EXPECT_EQ(utimensat(AT_FDCWD, path.c_str(), times, 0), 0);
 		paths.push_back(path);
 		return path;
 	}
