@@ -310,7 +310,7 @@ jobs:
         cd "$GITHUB_WORKSPACE/ci-sdk/ipk"
         test "$(find . -name 'smartdns_*.ipk' | wc -l)" -eq 1
         test "$(find . -name 'smartdns-ui_*.ipk' | wc -l)" -eq 1
-        sha256sum *.ipk > ../packages.sha256
+        sha256sum -- *.ipk > ../packages.sha256
         for pkg in *.ipk; do tar -xzOf "$pkg" ./data.tar.gz | tar -tzf - > "../$pkg.inventory"; done
         grep -F './usr/sbin/smartdns' ../smartdns_*.inventory
         grep -F './usr/lib/smartdns_ui.so' ../smartdns-ui_*.inventory
