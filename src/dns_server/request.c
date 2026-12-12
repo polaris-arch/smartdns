@@ -1219,6 +1219,7 @@ int _dns_server_process_host(struct dns_request *request)
 		return -1;
 	}
 
+	_dns_server_address_child_local_result(request);
 	if (host->is_soa) {
 		request->has_soa = 1;
 		return _dns_server_reply_SOA(DNS_RC_NOERROR, request);

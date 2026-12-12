@@ -1468,6 +1468,18 @@ TEST(AnyAddress, LocalSingleFamilyAddressRetainsNativeMissingFamilyPolicy)
 	expect_workload(upstream, 0, 0);
 }
 
+TEST(AnyAddress, HostsFileUsesLocalAddressAndMissingFamilyPolicy)
+{
+	smartdns::TempFile hosts;
+	ASSERT_TRUE(hosts.Write("192.0.2.17 address-mode.test\n"));
+	AddressUpstream upstream;
+	smartdns::Server server;
+	ASSERT_TRUE(upstream.start());
+	ASSERT_TRUE(server.Start(config("hosts-file " + hosts.GetPath() + "\n")));
+	EXPECT_TRUE(response_is(query(), DNS_RC_NOERROR, {address_rr(DNS_T_A)}));
+	expect_workload(upstream, 0, 0);
+}
+
 TEST(AnyAddress, ConfiguredAliasRebasesTargetEvidenceWithoutLosingItsBudget)
 {
 	AddressUpstream upstream;
