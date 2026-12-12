@@ -252,7 +252,7 @@ void _dns_server_get_domain_rule(struct dns_request *request)
 int _dns_server_passthrough_rule_check(struct dns_request *request, const char *domain, struct dns_packet *packet,
 									   unsigned int result_flag, int *pttl)
 {
-	int ttl = 0;
+	int ttl = 0, https_ttl = -1;
 	char name[DNS_MAX_CNAME_LEN] = {0};
 	char cname[DNS_MAX_CNAME_LEN] = {0};
 	int rr_count = 0;
@@ -370,6 +370,11 @@ int _dns_server_passthrough_rule_check(struct dns_request *request, const char *
 						return 0;
 					}
 				}
+				if (request->qtype == DNS_T_HTTPS && j == DNS_RRS_AN) {
+					int type, rr_ttl, len;
+					if (!dns_get_rr_nested_start(rrs, name, sizeof(name), &type, &rr_ttl, &len)) return 0;
+					if (https_ttl < 0 || rr_ttl < https_ttl) https_ttl = rr_ttl;
+				}
 			} break;
 			default:
 				if (ttl == 0) {
@@ -391,7 +396,7 @@ int _dns_server_passthrough_rule_check(struct dns_request *request, const char *
 		request->rcode = packet->head.rcode;
 	}
 
-	*pttl = ttl;
+	*pttl = https_ttl >= 0 ? _dns_server_get_conf_ttl(request, https_ttl) : ttl;
 	return -1;
 }
 

@@ -29,15 +29,20 @@
 #include <arpa/inet.h>
 #include <math.h>
 
-static void _dns_server_record_ip_rule_cname_original(struct dns_request *request, char *cname, unsigned char *addr,
-													  int addr_len, int ttl)
+static void _dns_server_update_ip_ttl(struct dns_request *request, int ttl)
 {
 	int ip_ttl = _dns_server_get_conf_ttl(request, ttl);
-	dns_type_t addr_type = addr_len == DNS_RR_A_LEN ? DNS_T_A : DNS_T_AAAA;
-
 	if (request->ip_ttl == 0 || ip_ttl < request->ip_ttl) {
 		request->ip_ttl = ip_ttl;
 	}
+}
+
+static void _dns_server_record_ip_rule_cname_original(struct dns_request *request, char *cname, unsigned char *addr,
+													  int addr_len, int ttl)
+{
+	dns_type_t addr_type = addr_len == DNS_RR_A_LEN ? DNS_T_A : DNS_T_AAAA;
+
+	_dns_server_update_ip_ttl(request, ttl);
 	request->rcode = DNS_RC_NOERROR;
 	request->has_ip = 1;
 	request->ip_addr_type = addr_type;
@@ -81,16 +86,12 @@ static int _dns_server_process_answer_A_IP(struct dns_request *request, char *cn
 			request->has_ip = 1;
 			request->ip_addr_type = DNS_T_A;
 			memcpy(request->ip_addr, paddr, DNS_RR_A_LEN);
-			request->ip_ttl = _dns_server_get_conf_ttl(request, ttl);
 			if (cname[0] != 0 && request->has_cname == 0 && request->conf->dns_force_no_cname == 0) {
 				request->has_cname = 1;
 				safe_strncpy(request->cname, cname, DNS_MAX_CNAME_LEN);
 			}
-		} else {
-			if (ttl < request->ip_ttl) {
-				request->ip_ttl = _dns_server_get_conf_ttl(request, ttl);
-			}
 		}
+		_dns_server_update_ip_ttl(request, ttl);
 
 		/* Ad blocking result */
 		if (paddr[0] == 0 || paddr[0] == 127) {
@@ -154,16 +155,12 @@ static int _dns_server_process_answer_AAAA_IP(struct dns_request *request, char 
 			request->has_ip = 1;
 			request->ip_addr_type = DNS_T_AAAA;
 			memcpy(request->ip_addr, paddr, DNS_RR_AAAA_LEN);
-			request->ip_ttl = _dns_server_get_conf_ttl(request, ttl);
 			if (cname[0] != 0 && request->has_cname == 0 && request->conf->dns_force_no_cname == 0) {
 				request->has_cname = 1;
 				safe_strncpy(request->cname, cname, DNS_MAX_CNAME_LEN);
 			}
-		} else {
-			if (ttl < request->ip_ttl) {
-				request->ip_ttl = _dns_server_get_conf_ttl(request, ttl);
-			}
 		}
+		_dns_server_update_ip_ttl(request, ttl);
 
 		/* Ad blocking result */
 		if (_dns_server_is_adblock_ipv6(paddr) == 0) {
@@ -293,13 +290,7 @@ static int _dns_server_process_answer_HTTPS(struct dns_rrs *rrs, struct dns_requ
 	https_svcb->priority = priority;
 	safe_strncpy(https_svcb->target, target, sizeof(https_svcb->target));
 	safe_strncpy(https_svcb->domain, name, sizeof(https_svcb->domain));
-	/* as for A/AAAA answers: the TTL after rr-ttl-min/rr-ttl-max, the lowest one of all records. Setting the
-	 * raw TTL here overwrote what earlier records and their hints had set, so the cache, the reply and the
-	 * ipset/nftset timeout of the hint addresses got the raw TTL of whichever record came last. */
-	int ip_ttl = _dns_server_get_conf_ttl(request, ttl);
-	if (request->ip_ttl == 0 || ip_ttl < request->ip_ttl) {
-		request->ip_ttl = ip_ttl;
-	}
+	_dns_server_update_ip_ttl(request, ttl);
 
 	_dns_server_request_get(request);
 	for (; p; p = dns_svcparm_next(rrs, p)) {

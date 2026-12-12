@@ -80,7 +80,7 @@ class NftSet : public ::testing::Test
 		return WEXITSTATUS(status) == 0 ? 0 : -1;
 	}
 
-	static int AddConcurrent(const std::vector<std::string> &ips, unsigned long timeout)
+	static int AddConcurrent(const std::vector<std::string> &ips, unsigned long timeout, unsigned long shorter = 0)
 	{
 		pid_t pid = fork();
 		if (pid == 0) {
@@ -88,10 +88,11 @@ class NftSet : public ::testing::Test
 			std::vector<std::thread> workers;
 			workers.reserve(ips.size());
 			for (const auto &ip : ips) {
-				workers.emplace_back([&failures, ip, timeout]() {
+				auto ttl = shorter && workers.size() % 2 ? shorter : timeout;
+				workers.emplace_back([&failures, ip, ttl]() {
 					unsigned char addr[4];
 					if (inet_pton(AF_INET, ip.c_str(), addr) != 1 ||
-						nftset_add("inet", "smartdns_test", "s", addr, sizeof(addr), timeout) != 0) {
+						nftset_add("inet", "smartdns_test", "s", addr, sizeof(addr), ttl) != 0) {
 						failures.fetch_add(1);
 					}
 				});
@@ -224,7 +225,7 @@ nftset /a.com/#4:inet#smartdns_test#s
  * the address for longer, and is still being served from the cache. */
 TEST_F(NftSet, RefreshNeverShortensTimeout)
 {
-	ASSERT_EQ(Add("10.0.0.5", 30), 0);
+	ASSERT_EQ(AddConcurrent(std::vector<std::string>(16, "10.0.0.5"), 30, 3), 0);
 	ASSERT_EQ(Add("10.0.0.5", 3), 0);
 	sleep(4);
 	std::string elements = Elements();
@@ -249,18 +250,20 @@ TEST_F(NftSet, HttpsHintTimeoutUsesConfiguredTtl)
 	smartdns::MockServer server_upstream;
 	smartdns::Server server;
 
-	/* two HTTPS records, as Cloudflare-hosted names have: the second one used to put the raw TTL back */
+	/* The first record sets the minimum before either address hint arrives. */
 	server_upstream.Start("udp://0.0.0.0:61053", [](struct smartdns::ServerRequestContext *request) {
 		if (request->qtype != DNS_T_HTTPS) {
 			return smartdns::SERVER_REQUEST_SOA;
 		}
-		for (int i = 0; i < 2; i++) {
+		for (int i = 0; i < 3; i++) {
 			struct dns_rr_nested svcparam_buffer;
-			dns_add_HTTPS_start(&svcparam_buffer, request->response_packet, DNS_RRS_AN, request->domain.c_str(), 5,
+			dns_add_HTTPS_start(&svcparam_buffer, request->response_packet, DNS_RRS_AN, request->domain.c_str(), i ? 300 : 5,
 								i + 1, ".");
-			unsigned char add_v4[] = {10, 0, 4, (unsigned char)(i + 1)};
-			unsigned char *addr[1] = {add_v4};
-			dns_HTTPS_add_ipv4hint(&svcparam_buffer, addr, 1);
+			if (i) {
+				unsigned char add_v4[] = {10, 0, 4, (unsigned char)i};
+				unsigned char *addr[1] = {add_v4};
+				dns_HTTPS_add_ipv4hint(&svcparam_buffer, addr, 1);
+			}
 			dns_add_HTTPS_end(&svcparam_buffer);
 		}
 		return smartdns::SERVER_REQUEST_OK;

@@ -597,7 +597,7 @@ static int _dns_server_setup_ipset_nftset_packet(struct dns_server_post_context 
 		return 0;
 	}
 
-	if (context->ip_num <= 0) {
+	if (context->ip_num <= 0 && context->qtype != DNS_T_HTTPS) {
 		return 0;
 	}
 
@@ -669,7 +669,8 @@ static int _dns_server_setup_ipset_nftset_packet(struct dns_server_post_context 
 		return 0;
 	}
 
-	timeout_value = request->ip_ttl * 3;
+	ttl = context->qtype == DNS_T_HTTPS && context->cache_ttl > 0 ? context->cache_ttl : request->ip_ttl;
+	timeout_value = ttl * 3;
 	if (timeout_value == 0) {
 		timeout_value = _dns_server_get_conf_ttl(request, 0) * 3;
 	}
@@ -716,6 +717,7 @@ static int _dns_server_setup_ipset_nftset_packet(struct dns_server_post_context 
 											 nftset_timeout_value);
 			} break;
 			case DNS_T_HTTPS: {
+				if (j != DNS_RRS_AN || context->qtype != DNS_T_HTTPS) break;
 				char target[DNS_MAX_CNAME_LEN] = {0};
 				struct dns_svcparam *p = NULL;
 				int priority = 0;

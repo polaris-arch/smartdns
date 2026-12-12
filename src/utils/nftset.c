@@ -828,14 +828,14 @@ static int _nftset_test_ip_exists(int nffamily, const char *tablename, const cha
 				snprintf(ip_str, sizeof(ip_str), "unknown");
 			}
 			tlog(TLOG_DEBUG,
-				 "nftset test ip communication failed, assuming ip not exists: family=%d, table=%s, set=%s, ip=%s, "
+				 "nftset test ip communication failed: family=%d, table=%s, set=%s, ip=%s, "
 				 "errorno:%d",
 				 nffamily, tablename, setname, ip_str, errno);
 		}
-		return 0;
+		return NFTSET_IP_UNKNOWN;
 	}
 
-	int ip_exists = NFTSET_IP_NOT_EXIST;
+	int ip_exists = NFTSET_IP_UNKNOWN;
 
 	struct nlmsghdr *nlh = (struct nlmsghdr *)result;
 
@@ -918,7 +918,7 @@ int nftset_del(const char *familyname, const char *tablename, const char *setnam
 	return ret;
 }
 
-int nftset_add(const char *familyname, const char *tablename, const char *setname, const unsigned char addr[],
+static int _nftset_add(const char *familyname, const char *tablename, const char *setname, const unsigned char addr[],
 			   int addr_len, unsigned long timeout)
 {
 	int nffamily = _nftset_get_nffamily_from_str(familyname);
@@ -965,8 +965,7 @@ int nftset_add(const char *familyname, const char *tablename, const char *setnam
 	 * served from the cache. An element without a timeout is left without one.
 	 */
 	if (ip_exists == NFTSET_IP_EXIST && timeout > 0 &&
-		(expiration == NFTSET_EXPIRATION_NONE ||
-		 (expiration >= 0 && (unsigned long long)expiration >= (unsigned long long)timeout * 1000))) {
+		(expiration < 0 || (unsigned long long)expiration >= (unsigned long long)timeout * 1000)) {
 		if (dns_conf.nftset_debug_enable) {
 			char ip_str[INET6_ADDRSTRLEN];
 			if (addr_len == 4) {
@@ -1000,7 +999,7 @@ int nftset_add(const char *familyname, const char *tablename, const char *setnam
 		return 0;
 	}
 
-	if (ip_exists != NFTSET_IP_EXIST && timeout > 0) {
+	if (ip_exists == NFTSET_IP_NOT_EXIST && timeout > 0) {
 		/*
 		 * An element that timed out but is not garbage collected yet is not found, but can still block the
 		 * add on some kernels. Delete it in its own message: the element may not exist at all, which would
@@ -1056,6 +1055,23 @@ int nftset_add(const char *familyname, const char *tablename, const char *setnam
 		}
 	}
 
+	return ret;
+}
+
+int nftset_add(const char *familyname, const char *tablename, const char *setname, const unsigned char addr[],
+			   int addr_len, unsigned long timeout)
+{
+	/* A socket lock covers one exchange. Keep each lookup and refresh together. */
+	static pthread_mutex_t locks[NFTSET_SOCKET_POOL_SIZE] = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER};
+	unsigned int key = 0;
+	if (!addr || (addr_len != 4 && addr_len != 16)) return -1;
+	for (int i = 0; i < addr_len; i++) {
+		key ^= addr[i];
+	}
+	pthread_mutex_t *lock = &locks[key % NFTSET_SOCKET_POOL_SIZE];
+	pthread_mutex_lock(lock);
+	int ret = _nftset_add(familyname, tablename, setname, addr, addr_len, timeout);
+	pthread_mutex_unlock(lock);
 	return ret;
 }
 
