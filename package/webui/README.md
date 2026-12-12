@@ -1,13 +1,9 @@
 # Native dashboard service-pool compatibility
 
-This repository owns a small **source patch**, not a fork or generated bundle, for
-`pymumu/smartdns-webui` commit `1c06fee693434ec7c71f06010d3f87416baba9f0`.
-`source.conf` records the immutable codeload URL and archive SHA-256. On
-2026-10-22 the archive in the native-panel evidence directory and an independent
-fresh download from that exact URL both hashed to
-`7a698dd4826750869429e83d91ce99a4e474d0809588a7f4124ef86875be9b1f`.
-This replaces the moving `main.zip` generic build and OpenWrt's older
-`35cbf4a1940f5dd32670c69bd5cc02437ad073e7` webui pin.
+The service-pool patch applies to `pymumu/smartdns-webui` commit
+`6a64c5bbfe89f7d05eec1a5d0b1c7d41972eb86c`. This version exposes
+the query log's type and group exclusion filters. `source.conf` and the OpenWrt
+recipe pin the same codeload archive and SHA-256.
 
 The optional REST fields include `service_id`, `pool_enabled`, `endpoint_ips` and
 `diagnostics` and `response_statistics`. For pooled rows, the success rate uses

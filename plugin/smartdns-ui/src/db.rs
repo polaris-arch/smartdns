@@ -1112,14 +1112,13 @@ impl DB {
                     |r| r.get(0),
                 )
                 .ok()?;
-            // Rows past the cursor in read order; that side's time bound is
-            // implied by the anchor and replacing it keeps the range seek.
+            // Keep stricter bounds when the caller narrows the window between pages.
             if read_desc {
                 sql_where.push("(timestamp, id) < (?, ?)".to_string());
-                before = None;
+                before = before.filter(|limit| *limit < anchor);
             } else {
                 sql_where.push("(timestamp, id) > (?, ?)".to_string());
-                after = None;
+                after = after.filter(|limit| *limit > anchor);
             }
             sql_param.push(anchor.to_string());
             sql_param.push(cursor_id.to_string());
@@ -2416,6 +2415,27 @@ mod query_index_tests {
         want.sort();
         want.reverse();
         assert_eq!(ids(&f.db.get_domain_list(Some(&p)).unwrap()), want);
+    }
+
+    #[test]
+    fn cursor_outside_a_narrowed_time_window_keeps_both_bounds() {
+        let f = ready_fixture(150);
+        let mut p = DomainListGetParam::new();
+        p.timestamp_after = Some(BASE + 500);
+        p.timestamp_before = Some(BASE + 600);
+        for desc in [true, false] {
+            let anchor = if desc { BASE + 1_490 } else { BASE };
+            let id = f.rows.iter().find(|r| r.1 == anchor).unwrap().0;
+            p.order = Some(if desc { "desc" } else { "asc" }.to_string());
+            p.cursor = Some(DomainListGetParamCursor {
+                id: Some(id),
+                total_count: 11,
+                direction: "next".to_string(),
+            });
+            let want = expected(&f, &|r| (BASE + 500..=BASE + 600).contains(&r.1), desc);
+            p.page_size = 20;
+            assert_eq!(ids(&f.db.get_domain_list(Some(&p)).unwrap()), want);
+        }
     }
 
     #[test]

@@ -1,6 +1,6 @@
 --- a/src/lib/backend/server.ts
 +++ b/src/lib/backend/server.ts
-@@ -264,7 +264,78 @@
+@@ -266,7 +266,78 @@
      registrar: string;
  }
  
