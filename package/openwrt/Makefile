@@ -9,11 +9,11 @@ PKG_NAME:=smartdns
 PKG_VERSION:=1.2025.46.2
 PKG_RELEASE:=4
 
-PKG_SOURCE_VERSION:=5671b061b077a57a1993b54817676cc595b488be
+PKG_SOURCE_VERSION:=5c9c7b992b579a31efd975b2f8337af707339181
 PKG_SOURCE:=smartdns-$(PKG_SOURCE_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/polaris-arch/smartdns/tar.gz
 PKG_SOURCE_URL_FILE:=$(PKG_SOURCE_VERSION)
-PKG_HASH:=87b2f516de10f80cd1b8930e8ffb4f431afa54151b12ce40fc7d556abe039348
+PKG_HASH:=b6d048d1357150a777b23d239eedf433d55918ed82b2cfc52cde1fb9ec3910ba
 PKG_BUILD_DIR:=$(BUILD_DIR)/smartdns-$(PKG_SOURCE_VERSION)
 
 # Must match package/webui/source.conf; preparation verifies this archive again.
