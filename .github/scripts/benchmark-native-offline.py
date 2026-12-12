@@ -7,7 +7,7 @@ Run only in the release-validation container with --network none:
     --output-dir ci-results/benchmark --tls-cert /tmp/localhost.crt \
     --tls-key /tmp/localhost.key
 
-The wrapper must build upstream dfc9ef4bd947891178924c06070fbccc3ea370ba
+The wrapper must build the upstream commit pinned by BASELINE_REVISION
 and the candidate with identical compiler, dependencies, and optimization flags.
 The executable hashes recorded here identify inputs, not their source provenance.
 This does not build binaries, query providers, or download anything.
@@ -95,7 +95,7 @@ import unittest
 from unittest import mock
 
 
-BASELINE_REVISION = "dfc9ef4bd947891178924c06070fbccc3ea370ba"
+BASELINE_REVISION = "4365363212f6b8417e2c5858168957a6b0b242a7"
 QUERY_COUNT = 100
 QUERY_TIMEOUT = 4.0
 AGGREGATE_INFLIGHT = 8

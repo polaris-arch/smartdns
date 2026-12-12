@@ -4,7 +4,7 @@ The upstream reference is [`pymumu/smartdns`](https://github.com/pymumu/smartdns
 [release workflow](https://github.com/pymumu/smartdns/blob/master/.github/workflows/release.yml)
 and [Release48.4 assets](https://github.com/pymumu/smartdns/releases/expanded_assets/Release48.4).
 The workflow was compared with upstream commit
-`65832a19c248f8a0f8714304d819e1da408b3835` (2026-11-07).
+`4365363212f6b8417e2c5858168957a6b0b242a7` (2026-12-04).
 
 ## Names and versions
 

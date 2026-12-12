@@ -1,8 +1,8 @@
 # Native and release validation
 
 The existing C/C++ workflow covers pushes and pull requests targeting both
-`master` and the fork's `polaris-main`. The isolated candidate branch retains its
-push trigger. Ordinary CI runs the complete unfiltered existing suite once in
+`master` and the fork's `polaris-main`. Use `workflow_dispatch` for other branches.
+Ordinary CI runs the complete unfiltered existing suite once in
 Ubuntu 24.04 system OpenSSL and once in Debian trixie QUIC-capable OpenSSL.
 
 ## Explicit release mode
@@ -35,7 +35,7 @@ it is not permission to suppress a category of findings or expand product scope.
 ## Offline comparative measurement
 
 Source preparation retrieves the exact upstream baseline
-`dfc9ef4bd947891178924c06070fbccc3ea370ba` and archives it together with the exact
+`4365363212f6b8417e2c5858168957a6b0b242a7` and archives it together with the exact
 candidate HEAD. Compilation and workloads run with Docker `--network none` and
 check that loopback is the only network interface. No public DNS or provider
 traffic is possible in the measurement container.

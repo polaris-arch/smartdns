@@ -67,7 +67,7 @@ jobs:
       if: inputs.release_validation && matrix.profile == 'quic'
       run: |
         # Source retrieval only; all compilation and workloads remain offline.
-        baseline=dfc9ef4bd947891178924c06070fbccc3ea370ba
+        baseline=$(python3 -c "import runpy; print(runpy.run_path('.github/scripts/benchmark-native-offline.py')['BASELINE_REVISION'])")
         git fetch --no-tags --depth=1 origin "$baseline"
         test "$(git rev-parse "$baseline^{commit}")" = "$baseline"
         git archive "$baseline" > .ci-baseline.tar
