@@ -10,10 +10,12 @@ Each server line accepts:
 |---|---|---|
 | `-max-query-rate N` | Token refill in DNS request starts per second | 0 disables proactive rate limiting; 0..1,000,000 |
 | `-query-burst N` | Maximum immediately available tokens | 1 when a rate is enabled; 1..65,535; requires enabled rate |
-| `-max-concurrent-queries N` | Endpoint-local active attempt admission, including queued handshakes | 0 disables proactive cap; 0..65,535 |
-| `-quota-group NAME` | Explicitly share rate/burst/cooldown among configured endpoints/transports | No sharing by default |
+| `-max-concurrent-queries N` | Limit active attempts per standalone endpoint or logical service, including queued handshakes | 0 disables proactive cap, range 0..65,535 |
+| `-upstream-cooldown-ms N` | Pause new sends after HTTP 429 or 503 | 200 ms by default, range 1..10,000 ms |
+| `-upstream-retry-cooldown-ms N` | Delay retries after a pool endpoint transport failure | 1000 ms by default, range 1..10,000 ms |
+| `-quota-group NAME` | Share rate and burst accounting across configured upstreams | No sharing by default |
 
-Members of a quota group must agree on rate and burst; conflicting configuration fails instead of taking the last value. Inflight is endpoint-local, not silently shared. An unconfigured unrelated upstream is not charged to another upstream's quota group. A provider may have unpublished quotas; disabled proactive limits do not disable reaction to actual HTTP backpressure.
+Members of a quota group must agree on the configured rate, adaptive mode, burst, HTTP cooldown and round-robin mode. Round-robin members must also agree on the connection limit. HTTP backpressure still applies when proactive limits are disabled.
 
 Example local policy, not an official Tencent quota or per-connection guarantee:
 
@@ -28,7 +30,7 @@ Use a quota group only when the administrator intentionally wants shared account
 - Admission happens before socket/stream allocation. A denied endpoint is skipped/deferred while other group members remain usable.
 - Request-start tokens are consumed separately at first wire-start admission. A handshake or HTTP/2 peer-capacity queue cannot accumulate an unrestricted later burst. Partial writes continue the same attempt.
 - HTTP/2 peer SETTINGS limits are retained independently. HTTP/1.1 uses ordered owners and one started request per connection; canceled sent requests remain identifiable until consumed or connection close.
-- HTTP 429/503 establish a monotonic cooldown. Integer or HTTP-date Retry-After is a minimum; malformed/missing values use bounded exponential local backoff with jitter. No DNS cache TTL is derived from Retry-After. HTTP Age reduces DNS RR TTLs independently.
+- HTTP 429 and 503 start the configured cooldown on the monotonic clock. SmartDNS records `Retry-After` for diagnostics only. It affects neither the cooldown nor DNS cache TTLs. HTTP Age reduces DNS RR TTLs independently.
 - Existing periodic scans wake deferred work without relying on writable socket edges. Reconnect and callback retries return through this same budgeted path.
 - Each destination has at most four request starts (initial send plus three retries) per logical query. Ordinary total attempt capacity is four times the initial selected-plus-fallback group membership; it is not a fixed 16-entry cap. Ordinary absolute lifetime is derived from existing four 500ms retry constants. Making that lifetime absolute intentionally prevents callbacks/deferral from extending it indefinitely; it is not identical to every historical retry timing.
 - A terminal transition and attempt retirement are idempotent. Admission queues, HTTP responses without DNS bodies, timeout, cancellation and transport close must not independently decrement the same attempt.
@@ -63,11 +65,9 @@ and invalid QPACK select connection application errors. Malformed HTTP messages
 remain stream-local. A QUIC response requires the actual OpenSSL FINISHED read
 state; an abnormal zero return is not a successful FIN.
 
-Backpressure warning output is bounded to one warning per configured policy
-object per 30 seconds, carrying a cumulative backpressure-event count. Other
-per-response diagnostic lines are DEBUG. Retry-After accepts all three HTTP-date
-forms and rejects normalized invalid calendar dates; the resulting cooldown is
-stored against the monotonic clock.
+Each endpoint logs at most one backpressure warning every 30 seconds, including
+its cumulative event count. The diagnostic parser accepts integer seconds and
+all three HTTP-date formats for `Retry-After` and rejects invalid calendar dates.
 
 HTTP/2 deferred DATA ownership includes the stream's flow-controlled body and
 pending END_STREAM, even when the connection has no encoded bytes waiting to
@@ -117,8 +117,13 @@ complete successfully; no failure or missing result is converted to a skip.
 
 ## Backpressure recovery and counter scope
 
-After an actual HTTP 429/503, expiry of the shared monotonic cooldown opens one
-recovery probe per policy. Buffered transport owners also pass this gate, so
+HTTP 429 or 503 pauses the affected endpoint. For a service with WAN selection,
+the deadline also applies to other endpoints on the same interface under the
+same service or explicit quota group. Switching address families on that WAN
+cannot bypass the cooldown. Other eligible WANs can continue sending.
+
+After cooldown, the affected endpoint admits one recovery probe at a time.
+Buffered transport owners also pass this gate, so
 pre-existing handshake queues cannot all start DNS requests at expiry. Recovery
 means a correlated, live DNS exchange whose callback does not return RETRY or
 DROP; it is not a promise of a successful DNS answer or query completion. Thus
@@ -128,8 +133,7 @@ UNDEFINE is not business success. Existing query/counter semantics are retained.
 A retired, canceled,
 expired or destroyed probe releases its recovery lease and permits one next
 probe; it does not open the whole policy. A new 429/503 advances the epoch, so
-an older probe completion cannot reopen it. Explicit quota groups share this
-gate across endpoints/transports; unrelated policies remain usable.
+an older probe completion cannot reopen it.
 
 This temporary gate is not a provider-specific QPS default, a per-domain quota
 implementation or a guarantee of no later 429. An accepted probe returns to the
@@ -215,8 +219,8 @@ in a round-robin service; unrelated configured services retain group fanout.
 The global server-list lock is held only to snapshot/pin group members, not across
 round-robin socket setup or transport IO.
 
-A 429/503 still stops new sends throughout the shared service. After cooldown,
-exactly one RR-selected probe reserves the recovery lease **before** handshake.
+After cooldown, a round-robin probe reserves the affected endpoint's recovery
+lease **before** handshake.
 An unsent owner admitted before a newer backpressure epoch cannot steal that
 probe; it retires through the existing transport path. Already-started requests
 may finish but their old responses cannot clear the new epoch. Probe retirement,

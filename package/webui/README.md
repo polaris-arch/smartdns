@@ -15,12 +15,11 @@ The responsive diagnostic dialog separates outcomes, backends/latency, events
 and runtime. It shows coherent query totals, separate terminal contexts, last wait states,
 last observed errors, event counts and the global client-thread CPU sample.
 Each outcome dimension closes to its own failure/skip total; events may repeat
-and must never be added to query counts. Fixed HTTP cooldown is 1000ms by default,
-configurable from 1 to 10000ms; Retry-After is recorded as evidence only.
-HTTP cooldown and recovery leases belong to the affected backend node, while
-QPS tokens remain shared by service/explicit quota group. Pool transport-failure
-retry waits use the same fixed interval rather than exponential growth. Existing
-ordinary transport scheduling is unchanged. A separate endpoint-activity-v1 ABI
+and must never be added to query counts. The [HTTP cooldown](../../docs/upstream-backpressure.md#configuration)
+defaults to 200 ms. SmartDNS logs `Retry-After` for diagnostics only.
+Pool transport failures have a separate retry delay of 1000 ms by default.
+The [recovery policy](../../docs/upstream-backpressure.md#backpressure-recovery-and-counter-scope)
+describes which endpoints share a cooldown. A separate endpoint-activity-v1 ABI
 reports lifetime node HTTP429/503 counters, current HTTP cooldown/recovery,
 fixed-100ms send-bin peaks and capture timestamps; it never infers a provider quota
 or starts probe traffic. Those node counters are independent of the 32-event ring.

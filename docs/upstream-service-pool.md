@@ -50,10 +50,10 @@ connection capacity. Backend count does not mean concurrent DNS query count.
 
 Existing `-max-query-rate`, `-query-burst`, `-max-concurrent-queries` apply to the
 whole service, not each IP. No rate is invented when rate limiting is absent.
-`-quota-group` is optional and only needed to share provider quota/cooldown across
-separately configured logical services. HTTP 429/503 cooldown and its single
-recovery probe remain shared; endpoint transport failure only backs off that
-endpoint. Round robin advances on actual positive request writes, not on an
+`-quota-group` shares rate and burst accounting across separately configured
+services. A transport failure delays retries on the affected endpoint.
+See [backpressure recovery](upstream-backpressure.md#backpressure-recovery-and-counter-scope)
+for HTTP cooldown across addresses on the same WAN. Round robin advances on actual positive request writes, not on an
 attempt to connect, a random choice, or a race.
 
 ## Discovery lifecycle

@@ -1,5 +1,8 @@
 # SmartDNS logical upstream service / backend pool — design candidate v14
 
+> This document describes the original proposal. For current retry intervals,
+> cooldown scope and recovery, see the [upstream policy](upstream-backpressure.md).
+
 Status: implementation freeze candidate; prior model reviewed, core v3 independently reviewed; v14 Rust/API/native-dashboard delta awaiting independent dots review. Not release approval.
 Author executor: dots cloud workspace, not the user's local Codex computer.
 Source inspected: workspace HEAD f8b3563477a72a3d38c5ec8c05db8267df4ad658; tree
