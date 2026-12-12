@@ -178,7 +178,7 @@ out:
 		may_complete = 1;
 	}
 
-	if (may_complete && request->has_ping_result == 1) {
+	if (may_complete && request->has_ping_result == 1 && request->ip_rule_cname[0] == '\0') {
 		_dns_server_request_complete(request);
 	}
 }

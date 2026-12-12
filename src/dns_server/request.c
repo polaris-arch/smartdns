@@ -590,7 +590,7 @@ out:
 void _dns_server_passthrough_may_complete(struct dns_request *request)
 {
 	const unsigned char *addr;
-	if (request->passthrough != 2) {
+	if (request->passthrough != 2 || request->ip_rule_cname[0] != '\0') {
 		return;
 	}
 
@@ -843,7 +843,6 @@ struct dns_request *_dns_server_new_child_request(struct dns_request *request, c
 	child_request->qtype = qtype;
 	child_request->qclass = request->qclass;
 	child_request->conf = request->conf;
-	child_request->no_ip_rule_cname = request->no_ip_rule_cname;
 
 	if (request->has_ecs) {
 		memcpy(&child_request->ecs, &request->ecs, sizeof(child_request->ecs));
@@ -1181,10 +1180,6 @@ void _dns_server_check_set_passthrough(struct dns_request *request)
 		(request->qtype == DNS_T_A || request->qtype == DNS_T_AAAA || request->qtype == DNS_T_HTTPS) &&
 		request->edns0_do == 0) {
 		request->passthrough = 2;
-	}
-
-	if ((request->qtype == DNS_T_A || request->qtype == DNS_T_AAAA) && request->conf->has_ip_rule_cname) {
-		request->passthrough = 0;
 	}
 }
 

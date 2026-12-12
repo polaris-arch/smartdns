@@ -426,10 +426,12 @@ TEST_F(IPRule, cname_keeps_unmatched_address_and_falls_back_without_target_addre
 		}
 		smartdns::MockServer::AddIP(request, request->domain.c_str(), "192.0.2.1", 80);
 		smartdns::MockServer::AddIP(request, request->domain.c_str(), "198.51.100.2", 80);
+		smartdns::MockServer::AddIP(request, request->domain.c_str(), "203.0.113.5", 80);
 		return smartdns::SERVER_REQUEST_OK;
 	}));
 	ASSERT_TRUE(server.Start(R"(bind 127.0.0.1:60053
-server 127.0.0.1:61053
+server 127.0.0.1:61053 -blacklist-ip
+blacklist-ip 203.0.113.5/32
 speed-check-mode none
 dualstack-ip-selection no
 cache-size 0
@@ -465,6 +467,8 @@ dualstack-ip-selection no
 cache-size 1024
 rr-ttl-min 1
 ip-rules 192.0.2.0/24 -cname target.test
+ip-rules 192.0.2.99/32 -cname other.test
+address /other.test/203.0.113.9
 )"));
 	smartdns::Client client;
 	ASSERT_TRUE(client.Query("one.test A", 60053));
@@ -474,4 +478,8 @@ ip-rules 192.0.2.0/24 -cname target.test
 	ASSERT_EQ(client.GetAnswerNum(), 1);
 	EXPECT_EQ(client.GetAnswer()[0].GetData(), "192.0.2.99");
 	EXPECT_EQ(target_queries.load(), 1);
+	ASSERT_TRUE(client.Query("target.test A", 60053));
+	ASSERT_EQ(client.GetAnswerNum(), 1);
+	EXPECT_EQ(client.GetAnswer()[0].GetData(), "203.0.113.9");
+	EXPECT_EQ(target_queries.load(), 2);
 }

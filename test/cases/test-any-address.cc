@@ -1480,6 +1480,17 @@ TEST(AnyAddress, HostsFileUsesLocalAddressAndMissingFamilyPolicy)
 	expect_workload(upstream, 0, 0);
 }
 
+TEST(AnyAddress, IpRuleReplacesOnlyTheMatchingFamily)
+{
+	AddressUpstream upstream;
+	smartdns::Server server;
+	ASSERT_TRUE(upstream.start());
+	ASSERT_TRUE(server.Start(config("ip-rules 192.0.2.17/32 -cname target.test\n"
+		"address /target.test/203.0.113.9\n")));
+	EXPECT_TRUE(response_is(query(), DNS_RC_NOERROR, {"address-mode.test A 203.0.113.9", address_rr(DNS_T_AAAA)}));
+	expect_workload(upstream, 1, 1);
+}
+
 TEST(AnyAddress, ConfiguredAliasRebasesTargetEvidenceWithoutLosingItsBudget)
 {
 	AddressUpstream upstream;

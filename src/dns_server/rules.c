@@ -300,10 +300,9 @@ int _dns_server_passthrough_rule_check(struct dns_request *request, const char *
 
 				/* ip rule check */
 				ip_check_result = _dns_server_process_ip_rule(request, addr, 4, DNS_T_A, result_flag, NULL);
-				if (ip_check_result == 0 || ip_check_result == -2 || ip_check_result == -3) {
-					/* match, skip, nxdomain */
+				if (ip_check_result != -1) {
 					_dns_server_request_release(request);
-					return 0;
+					return ip_check_result == DNS_IP_RULE_REWRITE ? DNS_IP_RULE_REWRITE : 0;
 				}
 
 				/* Ad blocking result */
@@ -342,10 +341,9 @@ int _dns_server_passthrough_rule_check(struct dns_request *request, const char *
 					 addr[9], addr[10], addr[11], addr[12], addr[13], addr[14], addr[15]);
 
 				ip_check_result = _dns_server_process_ip_rule(request, addr, 16, DNS_T_AAAA, result_flag, NULL);
-				if (ip_check_result == 0 || ip_check_result == -2 || ip_check_result == -3) {
-					/* match, skip, nxdomain */
+				if (ip_check_result != -1) {
 					_dns_server_request_release(request);
-					return 0;
+					return ip_check_result == DNS_IP_RULE_REWRITE ? DNS_IP_RULE_REWRITE : 0;
 				}
 
 				/* Ad blocking result */

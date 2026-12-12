@@ -124,6 +124,11 @@ static int _dns_server_resolve_callback_reply_passthrough(struct dns_request *re
 	int ret = 0;
 
 	ret = _dns_server_passthrough_rule_check(request, domain, packet, result_flag, &ttl);
+	if (ret == DNS_IP_RULE_REWRITE) {
+		int need_passthrough = 0;
+		request->passthrough = 0;
+		return _dns_server_process_answer(request, domain, packet, result_flag, &need_passthrough);
+	}
 	if (ret == 0) {
 		return 0;
 	}
@@ -170,7 +175,7 @@ static int dns_server_resolve_callback(const char *domain, dns_result_type rtype
 			struct dns_server_post_context context;
 			int ttl = 0;
 			ret = _dns_server_passthrough_rule_check(request, domain, packet, result_flag, &ttl);
-			if (ret != 0) {
+			if (ret < 0) {
 				_dns_server_post_context_init_from(&context, request, packet, inpacket, inpacket_len);
 				context.do_cache = 1;
 				context.do_audit = 1;

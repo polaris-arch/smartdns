@@ -25,6 +25,8 @@
 extern "C" {
 #endif /*__cplusplus */
 
+#define DNS_IP_RULE_REWRITE 1
+
 int _dns_server_process_ip_rule(struct dns_request *request, unsigned char *addr, int addr_len, dns_type_t addr_type,
 								int result_flag, struct dns_iplist_ip_addresses **alias);
 

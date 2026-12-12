@@ -772,6 +772,9 @@ static int _dns_result_child_post(struct dns_server_post_context *context)
 		return 0;
 	}
 
+	if (parent_request->ip_rule_cname[0] && request->address_child && request->has_ip && context->do_reply) {
+		_dns_server_address_child_rewrite(context);
+	}
 	if (request->child_callback) {
 		int is_first_resp = context->no_release_parent;
 		child_ret = request->child_callback(parent_request, request, is_first_resp);
@@ -788,6 +791,7 @@ static int _dns_result_child_post(struct dns_server_post_context *context)
 		parent_context.reply_ttl = context->reply_ttl;
 		parent_context.cache_ttl = context->cache_ttl;
 		if (parent_request->ip_rule_cname[0] != '\0' && parent_request->ip_ttl > 0) {
+			parent_context.do_force_soa = parent_request->force_soa | parent_request->dualstack_selection_force_soa;
 			parent_context.reply_ttl = parent_request->ip_ttl;
 			parent_context.cache_ttl = parent_request->ip_ttl;
 		}

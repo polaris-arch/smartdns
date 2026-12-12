@@ -334,12 +334,6 @@ int _config_ip_rule_add(const char *ip_cidr, enum ip_rule type, void *rule)
 
 	ip_rules->rules[type] = rule;
 	_dns_ip_rule_get(rule);
-	if (type == IP_RULE_CNAME) {
-		struct dns_conf_group *group = _config_current_rule_group();
-		if (group != NULL) {
-			group->has_ip_rule_cname = 1;
-		}
-	}
 
 	return 0;
 errout:

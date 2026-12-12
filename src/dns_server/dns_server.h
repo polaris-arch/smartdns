@@ -58,6 +58,9 @@ extern "C" {
 #define DNS_SERVER_NEIGHBOR_CACHE_NOMAC_TIMEOUT 60
 #define DNS_SERVER_NEIGHBOR_CACHE_MAX_NUM (1024 * 16)
 
+/* Internal lookups must keep their raw target across cache, pending and prefetch keys. */
+#define DNS_SERVER_FLAG_IP_RULE_TARGET (1U << 31)
+
 #define PREFETCH_FLAGS_NO_DUALSTACK (1 << 0)
 #define PREFETCH_FLAGS_EXPIRED (1 << 1)
 #define PREFETCH_FLAGS_NOPREFETCH (1 << 2)
@@ -416,7 +419,6 @@ struct dns_request {
 	int no_select_possible_ip;
 	int no_cache;
 	int no_ipalias;
-	int no_ip_rule_cname;
 	char ip_rule_cname[DNS_MAX_CNAME_LEN];
 	unsigned char ip_rule_cname_originals[MAX_IP_NUM][DNS_RR_AAAA_LEN];
 	int ip_rule_cname_original_count;

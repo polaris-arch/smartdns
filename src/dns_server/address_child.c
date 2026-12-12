@@ -28,6 +28,8 @@ struct dns_address_child_state {
 	void *arg;
 	int reported, policy, evidence_overflow, upstream_seen, cache_positive, local_result, rebased;
 	enum dns_address_child_result result;
+	int replacement_count;
+	unsigned char replacements[DNS_ANY_MAX_RECORDS][DNS_RR_AAAA_LEN];
 	int evidence_count;
 	struct dns_address_evidence evidence[ADDRESS_EVIDENCE_MAX];
 };
@@ -563,9 +565,16 @@ static int copy_cnames(struct dns_packet *dest, struct dns_packet *evidence, int
 	return 0;
 }
 
-static int address_in_evidence(struct dns_packet *evidence, dns_type_t qtype, const char *owner,
+static int address_in_evidence(struct dns_request *request, struct dns_packet *evidence, const char *owner,
 							  const unsigned char *address)
 {
+	struct dns_address_child_state *state = request->address_child;
+	dns_type_t qtype = request->qtype;
+	int size = qtype == DNS_T_A ? DNS_RR_A_LEN : DNS_RR_AAAA_LEN;
+	int replacement = 0;
+	for (int i = 0; i < state->replacement_count; i++) {
+		if (!memcmp(address, state->replacements[i], size)) replacement = 1;
+	}
 	int count = 0;
 	struct dns_rrs *rr = dns_get_rrs_start(evidence, DNS_RRS_AN, &count);
 	for (int i = 0; rr && i < count; i++, rr = dns_get_rrs_next(evidence, rr)) {
@@ -575,8 +584,13 @@ static int address_in_evidence(struct dns_packet *evidence, dns_type_t qtype, co
 		if (rr->type != qtype) continue;
 		ret = qtype == DNS_T_A ? dns_get_A(rr, name, sizeof(name), &ttl, value) :
 			dns_get_AAAA(rr, name, sizeof(name), &ttl, value);
-		if (!ret && !strcasecmp(owner, name) &&
-			!memcmp(address, value, qtype == DNS_T_A ? DNS_RR_A_LEN : DNS_RR_AAAA_LEN)) return 1;
+		if (ret || strcasecmp(owner, name)) continue;
+		if (!memcmp(address, value, size)) return 1;
+		if (replacement) {
+			for (int j = 0; j < request->ip_rule_cname_original_count; j++) {
+				if (!memcmp(value, request->ip_rule_cname_originals[j], size)) return 1;
+			}
+		}
 	}
 	return 0;
 }
@@ -650,7 +664,7 @@ static int preserve_evidence(struct dns_request *request, const unsigned char *w
 			ret = request->qtype == DNS_T_A ? dns_get_A(rr, owner, sizeof(owner), &ttl, address) :
 				dns_get_AAAA(rr, owner, sizeof(owner), &ttl, address);
 			const char *proven_owner = flattened ? evidence_terminal : owner;
-			if (ret || !address_in_evidence(evidence, request->qtype, proven_owner, address)) return -1;
+			if (ret || !address_in_evidence(request, evidence, proven_owner, address)) return -1;
 			ret = request->qtype == DNS_T_A ? dns_add_A(output, DNS_RRS_AN, proven_owner, ttl, address) :
 				dns_add_AAAA(output, DNS_RRS_AN, proven_owner, ttl, address);
 			if (ret) return -1;
@@ -702,7 +716,7 @@ static int flattened_positive(struct dns_request *request, const unsigned char *
 			if (dns_any_wire_age(evidence_wire, proof->len, age_seconds(proof->received), NULL) ||
 				dns_decode(evidence, sizeof(evidence_buf), evidence_wire, proof->len) ||
 				terminal_name(evidence, request->domain, terminal, &cname_ttl) ||
-				!address_in_evidence(evidence, request->qtype, terminal, address)) continue;
+				!address_in_evidence(request, evidence, terminal, address)) continue;
 			proven = 1;
 			if (cname_ttl < alias_bound) alias_bound = cname_ttl;
 		}
@@ -715,20 +729,12 @@ static int flattened_positive(struct dns_request *request, const unsigned char *
 	return dns_encode(out, DNS_IN_PACKSIZE, output);
 }
 
-void _dns_server_address_child_post(struct dns_server_post_context *context)
+static int validate_reply(struct dns_server_post_context *context, unsigned char *wire)
 {
 	struct dns_request *request = context->request;
 	struct dns_address_child_state *state = request->address_child;
-	unsigned char wire[DNS_IN_PACKSIZE];
 	int len = -1;
 	enum dns_address_child_result result = DNS_ADDRESS_CHILD_FAILURE;
-	if (!state || !state->callback || !context->do_reply) return;
-	pthread_mutex_lock(&state->lock);
-	if (state->reported) {
-		pthread_mutex_unlock(&state->lock);
-		return;
-	}
-	state->reported = 1;
 	if (state->policy) result = DNS_ADDRESS_CHILD_POLICY;
 	else if (state->local_result) {
 		len = normalize_one(request, context->inpacket, context->inpacket_len, wire, &result);
@@ -749,6 +755,46 @@ void _dns_server_address_child_post(struct dns_server_post_context *context)
 		if (len < 0 && result != DNS_ADDRESS_CHILD_POLICY) result = DNS_ADDRESS_CHILD_FAILURE;
 	}
 	state->result = result;
+	return len;
+}
+
+/* An IP rule changes addresses without adding a visible CNAME. Require a
+ * validated target reply as well as the matching address in the source proof. */
+void _dns_server_address_child_rewrite(struct dns_server_post_context *context)
+{
+	struct dns_request *target = context->request;
+	struct dns_address_child_state *source = target->parent_request->address_child;
+	struct dns_address_child_state *state = target->address_child;
+	unsigned char wire[DNS_IN_PACKSIZE];
+	pthread_mutex_lock(&state->lock);
+	int len = validate_reply(context, wire);
+	if (len > 0 && state->result == DNS_ADDRESS_CHILD_POSITIVE)
+		len = _dns_server_any_flatten_addresses(target->domain, target->qtype, wire, len);
+	else
+		len = -1;
+	pthread_mutex_unlock(&state->lock);
+
+	pthread_mutex_lock(&source->lock);
+	source->replacement_count = len > 0 ? dns_any_plain_addresses(target->domain, target->qtype, wire, len,
+																  source->replacements) : -1;
+	if (source->replacement_count <= 0) source->policy = 1;
+	pthread_mutex_unlock(&source->lock);
+}
+
+void _dns_server_address_child_post(struct dns_server_post_context *context)
+{
+	struct dns_request *request = context->request;
+	struct dns_address_child_state *state = request->address_child;
+	unsigned char wire[DNS_IN_PACKSIZE];
+	if (!state || !state->callback || !context->do_reply) return;
+	pthread_mutex_lock(&state->lock);
+	if (state->reported) {
+		pthread_mutex_unlock(&state->lock);
+		return;
+	}
+	state->reported = 1;
+	int len = validate_reply(context, wire);
+	enum dns_address_child_result result = state->result;
 	pthread_mutex_unlock(&state->lock);
 	state->callback(state->arg, result, len > 0 ? wire : NULL, len > 0 ? len : 0, 0);
 }

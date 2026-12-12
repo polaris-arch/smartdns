@@ -130,12 +130,12 @@ static int _dns_server_ip_rule_check(struct dns_request *request, struct dns_ip_
 		}
 	}
 
-	if (ip_rules->rules[IP_RULE_ALIAS] != NULL) {
-		goto match;
+	if (!(request->server_flags & DNS_SERVER_FLAG_IP_RULE_TARGET) &&
+		(request->qtype == DNS_T_A || request->qtype == DNS_T_AAAA) && ip_rules->rules[IP_RULE_CNAME]) {
+		return DNS_IP_RULE_REWRITE;
 	}
 
-	if (request->no_ip_rule_cname == 0 && (request->qtype == DNS_T_A || request->qtype == DNS_T_AAAA) &&
-		ip_rules->rules[IP_RULE_CNAME] != NULL) {
+	if (ip_rules->rules[IP_RULE_ALIAS] != NULL) {
 		goto match;
 	}
 
@@ -198,12 +198,7 @@ int _dns_server_process_ip_rule(struct dns_request *request, unsigned char *addr
 
 	ip_rules = _dns_server_ip_rule_get(request, addr, addr_len, addr_type);
 	ret = _dns_server_ip_rule_check(request, ip_rules, result_flag);
-	if (ret != 0) {
-		return ret;
-	}
-
-	if (request->no_ip_rule_cname == 0 && (request->qtype == DNS_T_A || request->qtype == DNS_T_AAAA) &&
-		ip_rules != NULL && ip_rules->rules[IP_RULE_CNAME] != NULL) {
+	if (ret == DNS_IP_RULE_REWRITE && alias != NULL) {
 		struct ip_rule_cname *rule = container_of(ip_rules->rules[IP_RULE_CNAME], struct ip_rule_cname, head);
 		if (request->ip_rule_cname[0] == '\0') {
 			safe_strncpy(request->ip_rule_cname, rule->cname, sizeof(request->ip_rule_cname));
@@ -211,7 +206,9 @@ int _dns_server_process_ip_rule(struct dns_request *request, unsigned char *addr
 		if (request->ip_rule_cname_original_count < MAX_IP_NUM) {
 			memcpy(request->ip_rule_cname_originals[request->ip_rule_cname_original_count++], addr, addr_len);
 		}
-		return 0;
+	}
+	if (ret != 0) {
+		return ret;
 	}
 
 	if (ip_rules->rules[IP_RULE_ALIAS] && alias != NULL) {

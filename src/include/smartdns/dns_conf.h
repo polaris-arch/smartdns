@@ -547,7 +547,6 @@ struct dns_conf_group {
 	struct hlist_node node;
 	struct dns_conf_domain_rule domain_rule;
 	struct dns_conf_address_rule address_rule;
-	int has_ip_rule_cname;
 	uint8_t *soa_table;
 	/* === AUTO COPY FIELD BEGIN === */
 	char copy_data_section_begin[0];

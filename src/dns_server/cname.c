@@ -61,7 +61,6 @@ static DNS_CHILD_POST_RESULT _dns_server_process_ip_rule_cname_callback(struct d
 		}
 	}
 	pthread_mutex_unlock(&request->ip_map_lock);
-	request->ip_rule_cname_original_count = 0;
 	request->has_ip = 1;
 	memcpy(request->ip_addr, child_request->ip_addr, addr_len);
 	return DNS_CHILD_POST_SUCCESS;
@@ -79,7 +78,7 @@ void _dns_server_process_ip_rule_cname(struct dns_request *request)
 	if (child_request == NULL) {
 		return;
 	}
-	child_request->no_ip_rule_cname = 1;
+	child_request->server_flags |= DNS_SERVER_FLAG_IP_RULE_TARGET;
 	request->request_wait++;
 	if (_dns_server_do_query(child_request, 0) == 0) {
 		_dns_server_request_release_complete(child_request, 0);

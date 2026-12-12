@@ -108,6 +108,13 @@ suppress recursive cross-family preference checks, so a preferred-family policy
 cannot masquerade as an absent family. Ordinary A/AAAA client requests retain
 their existing behavior.
 
+A hosts-file hit uses the same local address and missing-family policy as a
+typed query. For `ip-rules -cname`, a replacement needs both the original
+matching address in a complete source answer and a validated target reply.
+The target shares the operation budget. Its nonrecursive lookup has a separate
+cache and pending-request key. A rewritten packet alone cannot establish the
+original match for a later address-mode query.
+
 Native policy admission is separate from conservative cache/coalescing
 eligibility. CNAME suppression, domain speed/dualstack flags, local addresses,
 IPv4/IPv6 suppression, route groups, ipset/nftset and no-cache binds pass through
