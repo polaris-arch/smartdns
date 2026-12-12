@@ -252,8 +252,8 @@ struct dns_request_domain_rule {
 	int is_sub_rule[DOMAIN_RULE_MAX];
 };
 
-typedef DNS_CHILD_POST_RESULT (*child_request_callback)(struct dns_request *request, struct dns_request *child_request,
-														int is_first_resp);
+typedef DNS_CHILD_POST_RESULT (*child_request_callback)(struct dns_request *request,
+													   struct dns_server_post_context *context);
 
 struct dns_request_https {
 	struct list_head list;

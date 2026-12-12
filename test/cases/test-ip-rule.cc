@@ -359,6 +359,7 @@ TEST_F(IPRule, ip_alias_ip_set)
 	ofs.flush();
 
 	std::string ipset_list_ip = R"""(
+2001:db8::1
 1.1.1.1
 )""";
 	ofs_ip.write(ipset_list_ip.c_str(), ipset_list_ip.length());
@@ -394,6 +395,9 @@ TEST_F(IPRule, cname_replaces_address_without_cname_and_uses_source_ttl)
 			smartdns::MockServer::AddIP(request, request->domain.c_str(),
 										request->qtype == DNS_T_A ? "192.0.2.1" : "2001:db8::1", 77);
 		}
+		if (request->domain == "mixed.test") {
+			smartdns::MockServer::AddIP(request, request->domain.c_str(), "198.51.100.2", 77);
+		}
 		return smartdns::SERVER_REQUEST_OK;
 	}));
 	ASSERT_TRUE(server.Start(R"(bind 127.0.0.1:60053
@@ -404,6 +408,7 @@ cache-size 0
 rr-ttl-min 1
 ip-rules 192.0.2.1/32 -cname target.test
 ip-rules 2001:db8::1/128 -cname target.test
+ip-rules 198.51.100.2/32 -cname other.test
 )"));
 	smartdns::Client client;
 	ASSERT_TRUE(client.Query("source.test A", 60053));
@@ -414,6 +419,10 @@ ip-rules 2001:db8::1/128 -cname target.test
 	ASSERT_EQ(client.GetAnswerNum(), 1);
 	EXPECT_EQ(client.GetAnswer()[0].GetData(), "2001:db8:1::9");
 	EXPECT_EQ(client.GetAnswer()[0].GetTTL(), 77);
+	ASSERT_TRUE(client.Query("mixed.test A", 60053));
+	ASSERT_EQ(client.GetAnswerNum(), 2);
+	EXPECT_TRUE(client.GetAnswer()[0].GetData() == "198.51.100.2" || client.GetAnswer()[1].GetData() == "198.51.100.2");
+	EXPECT_TRUE(client.GetAnswer()[0].GetData() == "203.0.113.9" || client.GetAnswer()[1].GetData() == "203.0.113.9");
 }
 
 TEST_F(IPRule, cname_keeps_unmatched_address_and_falls_back_without_target_address)

@@ -111,7 +111,8 @@ their existing behavior.
 A hosts-file hit uses the same local address and missing-family policy as a
 typed query. For `ip-rules -cname`, a replacement needs both the original
 matching address in a complete source answer and a validated target reply.
-The target shares the operation budget. Its nonrecursive lookup has a separate
+The target shares the operation budget and bypasses ordinary cache and pending
+lookups. For standalone A/AAAA queries the nonrecursive target has a separate
 cache and pending-request key. A rewritten packet alone cannot establish the
 original match for a later address-mode query.
 

@@ -772,12 +772,8 @@ static int _dns_result_child_post(struct dns_server_post_context *context)
 		return 0;
 	}
 
-	if (parent_request->ip_rule_cname[0] && request->address_child && request->has_ip && context->do_reply) {
-		_dns_server_address_child_rewrite(context);
-	}
 	if (request->child_callback) {
-		int is_first_resp = context->no_release_parent;
-		child_ret = request->child_callback(parent_request, request, is_first_resp);
+		child_ret = request->child_callback(parent_request, context);
 	}
 
 	if (context->do_reply == 1 && child_ret == DNS_CHILD_POST_SUCCESS) {

@@ -1482,13 +1482,20 @@ TEST(AnyAddress, HostsFileUsesLocalAddressAndMissingFamilyPolicy)
 
 TEST(AnyAddress, IpRuleReplacesOnlyTheMatchingFamily)
 {
-	AddressUpstream upstream;
-	smartdns::Server server;
-	ASSERT_TRUE(upstream.start());
-	ASSERT_TRUE(server.Start(config("ip-rules 192.0.2.17/32 -cname target.test\n"
-		"address /target.test/203.0.113.9\n")));
-	EXPECT_TRUE(response_is(query(), DNS_RC_NOERROR, {"address-mode.test A 203.0.113.9", address_rr(DNS_T_AAAA)}));
-	expect_workload(upstream, 1, 1);
+	for (bool alias : {false, true}) {
+		AddressUpstream upstream;
+		smartdns::Server server;
+		if (alias) upstream.expected_domain = "source.test";
+		ASSERT_TRUE(upstream.start());
+		std::string rules = "ip-rules 192.0.2.17/32 -cname target.test\naddress /target.test/203.0.113.9\n";
+		if (alias) rules += "cname /address-mode.test/source.test\n";
+		ASSERT_TRUE(server.Start(config(rules)));
+		std::vector<std::string> answers = {upstream.expected_domain + " A 203.0.113.9",
+										   address_rr(DNS_T_AAAA, upstream.expected_domain)};
+		if (alias) answers.push_back(cname_rr(kDomain, upstream.expected_domain));
+		EXPECT_TRUE(response_is(query(), DNS_RC_NOERROR, answers));
+		expect_workload(upstream, 1, 1);
+	}
 }
 
 TEST(AnyAddress, ConfiguredAliasRebasesTargetEvidenceWithoutLosingItsBudget)

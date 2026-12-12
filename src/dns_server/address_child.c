@@ -29,7 +29,7 @@ struct dns_address_child_state {
 	int reported, policy, evidence_overflow, upstream_seen, cache_positive, local_result, rebased;
 	enum dns_address_child_result result;
 	int replacement_count;
-	unsigned char replacements[DNS_ANY_MAX_RECORDS][DNS_RR_AAAA_LEN];
+	unsigned char replacements[MAX_IP_NUM][DNS_RR_AAAA_LEN];
 	int evidence_count;
 	struct dns_address_evidence evidence[ADDRESS_EVIDENCE_MAX];
 };
@@ -226,7 +226,7 @@ int _dns_server_address_cache_proven(struct dns_request *request, const unsigned
 {
 	struct dns_address_cache_origin *origin = request->cache_origin;
 	unsigned char addresses[DNS_ANY_MAX_RECORDS][DNS_RR_AAAA_LEN];
-	if (!origin) return 0;
+	if (!origin || request->ip_rule_cname[0]) return 0;
 	int count = cache_origin_addresses(request, wire, len, addresses);
 	if (count < 1) return 0;
 	pthread_mutex_lock(&origin->lock);
@@ -454,6 +454,12 @@ void _dns_server_address_child_copy(struct dns_request *request, struct dns_requ
 	dest->evidence_overflow |= source->evidence_overflow;
 	dest->upstream_seen |= source->upstream_seen;
 	dest->local_result |= source->local_result;
+	if (source->replacement_count) {
+		dest->replacement_count = source->replacement_count;
+		memcpy(dest->replacements, source->replacements, sizeof(dest->replacements));
+		request->ip_rule_cname_original_count = from->ip_rule_cname_original_count;
+		memcpy(request->ip_rule_cname_originals, from->ip_rule_cname_originals, sizeof(request->ip_rule_cname_originals));
+	}
 	if (source->evidence_count) {
 		int rebase = strcasecmp(request->domain, from->domain) != 0;
 		struct dns_cname_rule *alias = _dns_server_get_dns_rule(request, DOMAIN_RULE_CNAME);
@@ -760,25 +766,31 @@ static int validate_reply(struct dns_server_post_context *context, unsigned char
 
 /* An IP rule changes addresses without adding a visible CNAME. Require a
  * validated target reply as well as the matching address in the source proof. */
-void _dns_server_address_child_rewrite(struct dns_server_post_context *context)
+int _dns_server_address_child_rewrite(struct dns_server_post_context *context)
 {
 	struct dns_request *target = context->request;
 	struct dns_address_child_state *source = target->parent_request->address_child;
 	struct dns_address_child_state *state = target->address_child;
-	unsigned char wire[DNS_IN_PACKSIZE];
+	unsigned char wire[DNS_IN_PACKSIZE], buf[DNS_PACKSIZE];
+	struct dns_packet *packet = (struct dns_packet *)buf;
+	char terminal[DNS_MAX_CNAME_LEN];
+	int ttl, count = context->ip_num < MAX_IP_NUM ? context->ip_num : MAX_IP_NUM;
+
 	pthread_mutex_lock(&state->lock);
 	int len = validate_reply(context, wire);
-	if (len > 0 && state->result == DNS_ADDRESS_CHILD_POSITIVE)
-		len = _dns_server_any_flatten_addresses(target->domain, target->qtype, wire, len);
-	else
-		len = -1;
+	int valid = len > 0 && state->result == DNS_ADDRESS_CHILD_POSITIVE &&
+		!dns_decode(packet, sizeof(buf), wire, len) && !terminal_name(packet, target->domain, terminal, &ttl);
+	for (int i = 0; valid && i < count; i++) {
+		valid = address_in_evidence(target, packet, terminal, context->ip_addr[i]);
+	}
 	pthread_mutex_unlock(&state->lock);
+	if (!valid) return 0;
 
 	pthread_mutex_lock(&source->lock);
-	source->replacement_count = len > 0 ? dns_any_plain_addresses(target->domain, target->qtype, wire, len,
-																  source->replacements) : -1;
-	if (source->replacement_count <= 0) source->policy = 1;
+	source->replacement_count = count;
+	memcpy(source->replacements, context->ip_addr, count * sizeof(source->replacements[0]));
 	pthread_mutex_unlock(&source->lock);
+	return 1;
 }
 
 void _dns_server_address_child_post(struct dns_server_post_context *context)

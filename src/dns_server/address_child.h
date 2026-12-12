@@ -42,7 +42,7 @@ int _dns_server_address_child_check_context(struct dns_request *request, const c
 int _dns_server_address_child_cache_allowed(struct dns_request *request);
 void _dns_server_address_child_local_result(struct dns_request *request);
 void _dns_server_address_child_upstream(struct dns_request *request, const unsigned char *wire, int len);
-void _dns_server_address_child_rewrite(struct dns_server_post_context *context);
+int _dns_server_address_child_rewrite(struct dns_server_post_context *context);
 void _dns_server_address_child_post(struct dns_server_post_context *context);
 int _dns_server_address_child_cache_positive(struct dns_request *request, unsigned char *wire, int *len, int ttl_cap);
 /* Separate from child custody: ordinary A/AAAA warmers retain their behavior.

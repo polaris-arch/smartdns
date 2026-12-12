@@ -18,32 +18,23 @@
 
 #include "cname.h"
 #include "address.h"
+#include "address_child.h"
 #include "request.h"
 #include "rules.h"
 
 static DNS_CHILD_POST_RESULT _dns_server_process_ip_rule_cname_callback(struct dns_request *request,
-																		struct dns_request *child_request,
-																		int is_first_resp)
+																struct dns_server_post_context *context)
 {
+	struct dns_request *child_request = context->request;
 	unsigned long bucket = 0;
 	struct dns_ip_address *addr_map = NULL;
 	struct hlist_node *tmp = NULL;
 	int addr_len = child_request->qtype == DNS_T_A ? DNS_RR_A_LEN : DNS_RR_AAAA_LEN;
 
-	if (child_request->has_ip == 0 || (child_request->qtype != DNS_T_A && child_request->qtype != DNS_T_AAAA)) {
+	if (!context->do_reply || !child_request->has_ip || !context->ip_num || context->do_force_soa ||
+		(child_request->address_child && !_dns_server_address_child_rewrite(context))) {
 		return DNS_CHILD_POST_SUCCESS;
 	}
-
-	pthread_mutex_lock(&child_request->ip_map_lock);
-	hash_for_each(child_request->ip_map, bucket, addr_map, node)
-	{
-		if (addr_map->addr_type != child_request->qtype) {
-			continue;
-		}
-		_dns_ip_address_check_add(request, child_request->domain, addr_map->ip_addr, child_request->qtype,
-								  addr_map->ping_time, NULL);
-	}
-	pthread_mutex_unlock(&child_request->ip_map_lock);
 
 	pthread_mutex_lock(&request->ip_map_lock);
 	hash_for_each_safe(request->ip_map, bucket, tmp, addr_map, node)
@@ -61,8 +52,12 @@ static DNS_CHILD_POST_RESULT _dns_server_process_ip_rule_cname_callback(struct d
 		}
 	}
 	pthread_mutex_unlock(&request->ip_map_lock);
+	/* Add the selected target RRset after removal, including any overlapping IPs. */
+	for (int i = 0; i < context->ip_num && i < MAX_IP_NUM; i++) {
+		_dns_ip_address_check_add(request, child_request->domain, context->ip_addr[i], child_request->qtype, 0, NULL);
+	}
 	request->has_ip = 1;
-	memcpy(request->ip_addr, child_request->ip_addr, addr_len);
+	memcpy(request->ip_addr, context->ip_addr[0], addr_len);
 	return DNS_CHILD_POST_SUCCESS;
 }
 
@@ -86,7 +81,7 @@ void _dns_server_process_ip_rule_cname(struct dns_request *request)
 	}
 	request->request_wait--;
 	request->child_request = NULL;
-	_dns_server_request_release(child_request);
+	_dns_server_request_release_complete(child_request, 0);
 }
 
 static int _dns_server_has_exact_local_record(struct dns_request *request)
@@ -112,8 +107,9 @@ static int _dns_server_has_exact_local_record(struct dns_request *request)
 }
 
 static DNS_CHILD_POST_RESULT _dns_server_process_cname_callback(struct dns_request *request,
-																struct dns_request *child_request, int is_first_resp)
+																struct dns_server_post_context *context)
 {
+	struct dns_request *child_request = context->request;
 	_dns_server_request_copy(request, child_request);
 	if (child_request->rcode == DNS_RC_NOERROR && request->conf->dns_force_no_cname == 0 &&
 		child_request->has_soa == 0) {

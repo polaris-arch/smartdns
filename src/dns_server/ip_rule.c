@@ -178,12 +178,11 @@ int _dns_server_process_ip_alias(struct dns_request *request, struct dns_iplist_
 		return 0;
 	}
 
-	for (int i = 0; i < alias->ipaddr_num && i < max_paddr_num; i++) {
+	for (int i = 0; i < alias->ipaddr_num && addr_num < max_paddr_num; i++) {
 		if (alias->ipaddr[i].addr_len != addr_len) {
 			continue;
 		}
-		paddrs[i] = alias->ipaddr[i].addr;
-		addr_num++;
+		paddrs[addr_num++] = alias->ipaddr[i].addr;
 	}
 
 	*paddr_num = addr_num;
@@ -203,9 +202,13 @@ int _dns_server_process_ip_rule(struct dns_request *request, unsigned char *addr
 		if (request->ip_rule_cname[0] == '\0') {
 			safe_strncpy(request->ip_rule_cname, rule->cname, sizeof(request->ip_rule_cname));
 		}
-		if (request->ip_rule_cname_original_count < MAX_IP_NUM) {
-			memcpy(request->ip_rule_cname_originals[request->ip_rule_cname_original_count++], addr, addr_len);
+		/* One target per request. Preserve addresses belonging to other rules. */
+		if (strcasecmp(request->ip_rule_cname, rule->cname)) return -1;
+		for (int i = 0; i < request->ip_rule_cname_original_count; i++) {
+			if (!memcmp(request->ip_rule_cname_originals[i], addr, addr_len)) return ret;
 		}
+		if (request->ip_rule_cname_original_count == MAX_IP_NUM) return -1;
+		memcpy(request->ip_rule_cname_originals[request->ip_rule_cname_original_count++], addr, addr_len);
 	}
 	if (ret != 0) {
 		return ret;
@@ -215,9 +218,6 @@ int _dns_server_process_ip_rule(struct dns_request *request, unsigned char *addr
 		if (request->no_ipalias == 0) {
 			struct ip_rule_alias *rule = container_of(ip_rules->rules[IP_RULE_ALIAS], struct ip_rule_alias, head);
 			*alias = &rule->ip_alias;
-			if (alias == NULL) {
-				return 0;
-			}
 		}
 
 		/* need process ip alias */
