@@ -1,18 +1,9 @@
 --- a/include/internal/quic_stream_map.h
 +++ b/include/internal/quic_stream_map.h
-@@ -833,23 +833,12 @@
- QUIC_STREAM *ossl_quic_stream_map_peek_accept_queue(QUIC_STREAM_MAP *qsm);
+@@ -842,14 +842,12 @@
+     OSSL_TIME rtt);
  
  /*
-- * Retires an incoming stream for the purposes of MAX_STREAMS RXFC, so that the
-- * peer is granted credit for another stream. rtt is the estimated connection
-- * RTT. Must be called at most once for a given stream.
-- */
--void ossl_quic_stream_map_retire_stream_credit(QUIC_STREAM_MAP *qsm,
--    QUIC_STREAM *s,
--    OSSL_TIME rtt);
--
--/*
 - * Removes a stream from the accept queue. rtt is the estimated connection RTT.
 - * The stream is retired for the purposes of MAX_STREAMS RXFC.
 + * Removes a stream from the accept queue.
@@ -26,7 +17,7 @@
  
  /* Returns the length of the accept queue for the given stream type. */
  size_t ossl_quic_stream_map_get_accept_queue_len(QUIC_STREAM_MAP *qsm, int is_uni);
-@@ -864,9 +853,11 @@
+@@ -864,9 +862,11 @@
  
  /*
   * Delete streams ready for GC. Pointers to those QUIC_STREAM objects become
@@ -260,20 +251,9 @@
          return 1;
      }
  }
-@@ -760,27 +765,14 @@
-         : qsm->max_streams_uni_rxfc;
+@@ -771,16 +776,13 @@
  }
  
--void ossl_quic_stream_map_retire_stream_credit(QUIC_STREAM_MAP *qsm,
--    QUIC_STREAM *s,
--    OSSL_TIME rtt)
--{
--    QUIC_RXFC *max_streams_rxfc;
--
--    if ((max_streams_rxfc = qsm_get_max_streams_rxfc(qsm, s)) != NULL)
--        (void)ossl_quic_rxfc_on_retire(max_streams_rxfc, 1, rtt);
--}
--
  void ossl_quic_stream_map_remove_from_accept_queue(QUIC_STREAM_MAP *qsm,
 -    QUIC_STREAM *s,
 -    OSSL_TIME rtt)
@@ -289,7 +269,7 @@
  }
  
  size_t ossl_quic_stream_map_get_accept_queue_len(QUIC_STREAM_MAP *qsm, int is_uni)
-@@ -794,13 +786,27 @@
+@@ -794,13 +796,27 @@
          + ossl_quic_stream_map_get_accept_queue_len(qsm, /*is_uni=*/1);
  }
  
@@ -320,12 +300,14 @@
  static int eligible_for_shutdown_flush(QUIC_STREAM *qs)
 --- a/ssl/quic/quic_tserver.c
 +++ b/ssl/quic/quic_tserver.c
-@@ -489,7 +489,7 @@
+@@ -489,7 +489,9 @@
      if (qs == NULL)
          return UINT64_MAX;
  
 -    ossl_quic_stream_map_remove_from_accept_queue(qsm, qs, ossl_time_zero());
 +    ossl_quic_stream_map_remove_from_accept_queue(qsm, qs);
++    /* The test server exposes only IDs and has no stream handle to free. */
++    ossl_quic_stream_map_retire_stream_credit(qsm, qs, ossl_time_zero());
  
      return qs->id;
  }

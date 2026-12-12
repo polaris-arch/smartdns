@@ -571,10 +571,10 @@ static OSSL_QRX_PKT *generate_packet(struct flight_fixture *f)
         ||!ossl_qrx_read_pkt(f->qrx,&packet))return NULL;
     return packet;
 }
-static int credit_frame(OSSL_QRX_PKT *packet,uint64_t wanted_id,uint64_t *limit)
+static int control_frames(OSSL_QRX_PKT *packet,uint64_t *limit)
 {
     PACKET data;uint64_t type,id,value;OSSL_QUIC_FRAME_RESET_STREAM reset;
-    OSSL_QUIC_FRAME_STOP_SENDING stop;int found=0;
+    OSSL_QUIC_FRAME_STOP_SENDING stop;int saw_reset=0,saw_stop=0,saw_credit=0;
     if(!PACKET_buf_init(&data,packet->hdr->data,packet->hdr->len))return 0;
     while(PACKET_remaining(&data)) {
         if(!ossl_quic_wire_peek_frame_header(&data,&type,NULL))return 0;
@@ -586,16 +586,20 @@ static int credit_frame(OSSL_QRX_PKT *packet,uint64_t wanted_id,uint64_t *limit)
         case OSSL_QUIC_FRAME_TYPE_MAX_DATA:
             if(!ossl_quic_wire_decode_frame_max_data(&data,&value))return 0;break;
         case OSSL_QUIC_FRAME_TYPE_RESET_STREAM:
-            if(!ossl_quic_wire_decode_frame_reset_stream(&data,&reset)||reset.app_error_code!=7||reset.final_size!=0)return 0;break;
+            if(!ossl_quic_wire_decode_frame_reset_stream(&data,&reset)||reset.stream_id!=0
+                ||reset.app_error_code!=7||reset.final_size!=0)return 0;
+            saw_reset=1;break;
         case OSSL_QUIC_FRAME_TYPE_STOP_SENDING:
-            if(!ossl_quic_wire_decode_frame_stop_sending(&data,&stop)||stop.app_error_code!=8)return 0;break;
+            if(!ossl_quic_wire_decode_frame_stop_sending(&data,&stop)||stop.stream_id!=3
+                ||stop.app_error_code!=8)return 0;
+            saw_stop=1;break;
         case OSSL_QUIC_FRAME_TYPE_MAX_STREAM_DATA:
             if(!ossl_quic_wire_decode_frame_max_stream_data(&data,&id,&value))return 0;
-            if(id==wanted_id){*limit=value;found=1;}break;
+            if(id==7){*limit=value;saw_credit=1;}break;
         default:return 0;
         }
     }
-    return found;
+    return saw_reset && saw_stop && saw_credit;
 }
 static int lost_controls(void)
 {
@@ -613,7 +617,7 @@ static int lost_controls(void)
     CHECK(ossl_quic_txfc_init(&peer_stream,&peer_connection));CHECK(ossl_quic_txfc_bump_cwm(&peer_stream,16));
     CHECK(ossl_quic_txfc_consume_credit(&peer_stream,16));CHECK(ossl_quic_txfc_get_credit(&peer_stream,0)==0);
     packet=generate_packet(&f);CHECK(packet);CHECK(packet->pn==0);
-    CHECK(credit_frame(packet,7,&maximum));CHECK(maximum==32);
+    CHECK(control_frames(packet,&maximum));CHECK(maximum==32);
     /* Drop this packet from the peer's control accounting. The encoder itself
      * clears wants/cwm-changed, so no hand-written flag reset hides a defect. */
     ossl_qrx_pkt_release(packet);packet=NULL;
@@ -631,7 +635,7 @@ static int lost_controls(void)
     /* No new application read follows the lost credit update. Actual
      * retransmitted wire credit must unblock the peer's real stream TXFC. */
     packet=generate_packet(&f);CHECK(packet);CHECK(packet->pn==4);
-    CHECK(credit_frame(packet,7,&maximum));CHECK(maximum==32);
+    CHECK(control_frames(packet,&maximum));CHECK(maximum==32);
     CHECK(ossl_quic_txfc_bump_cwm(&peer_stream,maximum));
     CHECK(ossl_quic_txfc_get_credit(&peer_stream,0)==16);
     CHECK(ossl_quic_txfc_consume_credit(&peer_stream,1));
