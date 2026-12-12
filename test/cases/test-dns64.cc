@@ -234,7 +234,7 @@ TEST_F(DNS64, ipv4only_arpa_nodns64)
 		return smartdns::SERVER_REQUEST_SOA;
 	});
 
-	server.MockPing(PING_TYPE_ICMP, "::ffff:1.2.3.4", 60, 10);
+	server.MockPing(PING_TYPE_ICMP, "::ffff:1.2.3.4", 60, 20);
 	server.MockPing(PING_TYPE_ICMP, "2001:db8::1", 60, 90);
 
 	server.Start(R"""(bind [::]:60053

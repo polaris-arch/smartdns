@@ -94,7 +94,7 @@ struct fast_ping_fake_ip {
 	FAST_PING_TYPE ping_type;
 	char host[PING_MAX_HOSTLEN];
 	int ttl;
-	float time;
+	struct timeval rtt;
 	struct sockaddr_storage addr;
 	int addr_len;
 };

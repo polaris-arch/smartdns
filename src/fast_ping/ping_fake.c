@@ -129,7 +129,8 @@ int fast_ping_fake_ip_add(PING_TYPE type, const char *host, int ttl, float time)
 
 	safe_strncpy(fake->host, ip_str, PING_MAX_HOSTLEN);
 	fake->ttl = ttl;
-	fake->time = time;
+	fake->rtt.tv_sec = time / 1000;
+	fake->rtt.tv_usec = ((long)(time * 10) % 10000) * 100;
 	fake->type = type;
 	fake->ping_type = ping_type;
 	memcpy(&fake->addr, gai->ai_addr, gai->ai_addrlen);
@@ -204,13 +205,9 @@ errout:
 
 int _fast_ping_send_fake(struct ping_host_struct *ping_host, struct fast_ping_fake_ip *fake)
 {
-	struct itimerspec its;
-	int sec = fake->time / 1000;
-	int cent_usec = ((long)(fake->time * 10)) % 10000;
-	its.it_value.tv_sec = sec;
-	its.it_value.tv_nsec = cent_usec * 1000 * 100;
-	its.it_interval.tv_sec = 0;
-	its.it_interval.tv_nsec = 0;
+	struct itimerspec its = {0};
+	its.it_value.tv_sec = fake->rtt.tv_sec;
+	its.it_value.tv_nsec = fake->rtt.tv_usec * 1000;
 
 	if (timerfd_settime(ping_host->fake_time_fd, 0, &its, NULL) < 0) {
 		tlog(TLOG_ERROR, "timerfd_settime failed, %s", strerror(errno));
@@ -234,10 +231,8 @@ errout:
 	return -1;
 }
 
-int _fast_ping_process_fake(struct ping_host_struct *ping_host, struct timeval *now)
+int _fast_ping_process_fake(struct ping_host_struct *ping_host)
 {
-	struct timeval tvresult = *now;
-	struct timeval *tvsend = &ping_host->last;
 	uint64_t exp;
 	int ret;
 
@@ -247,9 +242,9 @@ int _fast_ping_process_fake(struct ping_host_struct *ping_host, struct timeval *
 	}
 
 	ping_host->ttl = ping_host->fake->ttl;
-	tv_sub(&tvresult, tvsend);
 	if (ping_host->ping_callback) {
-		_fast_ping_send_notify_event(ping_host, PING_RESULT_RESPONSE, ping_host->seq, ping_host->ttl, &tvresult);
+		_fast_ping_send_notify_event(ping_host, PING_RESULT_RESPONSE, ping_host->seq, ping_host->ttl,
+									 &ping_host->fake->rtt);
 	}
 
 	ping_host->send = 0;

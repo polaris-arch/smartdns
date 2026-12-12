@@ -35,7 +35,7 @@ struct fast_ping_fake_ip *_fast_ping_fake_find(FAST_PING_TYPE ping_type, struct 
 
 void _fast_ping_remove_all_fake_ip(void);
 
-int _fast_ping_process_fake(struct ping_host_struct *ping_host, struct timeval *now);
+int _fast_ping_process_fake(struct ping_host_struct *ping_host);
 
 int _fast_ping_send_fake(struct ping_host_struct *ping_host, struct fast_ping_fake_ip *fake);
 

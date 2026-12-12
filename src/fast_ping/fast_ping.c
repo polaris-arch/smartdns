@@ -389,8 +389,7 @@ static int _fast_ping_process(struct ping_host_struct *ping_host, struct epoll_e
 	int ret = -1;
 
 	if (ping_host->fake != NULL) {
-		ret = _fast_ping_process_fake(ping_host, now);
-		return ret;
+		return _fast_ping_process_fake(ping_host);
 	}
 
 	switch (ping_host->type) {
